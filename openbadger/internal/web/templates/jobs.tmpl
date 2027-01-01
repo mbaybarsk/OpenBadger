@@ -2,7 +2,7 @@
 <section class="panel">
   <h2>Jobs</h2>
   <table>
-    <thead><tr><th>ID</th><th>Site</th><th>Kind</th><th>Capability</th><th>Status</th><th>Lease Owner</th><th>Updated</th></tr></thead>
+    <thead><tr><th>ID</th><th>Site</th><th>Kind</th><th>Capability</th><th>Status</th><th>Error</th><th>Updated</th></tr></thead>
     <tbody>
     {{range .Jobs}}
       <tr>
@@ -11,7 +11,7 @@
         <td>{{.Kind}}</td>
         <td>{{.Capability}}</td>
         <td>{{.Status}}</td>
-        <td>{{if .LeaseOwnerNodeID}}{{.LeaseOwnerNodeID}}{{else}}—{{end}}</td>
+        <td>{{if .ErrorSummary}}{{.ErrorSummary}}{{else}}—{{end}}</td>
         <td>{{formatTime .UpdatedAt}}</td>
       </tr>
     {{else}}

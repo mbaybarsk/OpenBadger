@@ -6,22 +6,19 @@ import (
 	"html/template"
 	"io"
 	"net/http"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	jobtypes "github.com/mbaybarsk/openbadger/internal/jobs"
-	"github.com/mbaybarsk/openbadger/internal/nodes"
 	"github.com/mbaybarsk/openbadger/internal/schedules"
-	"github.com/mbaybarsk/openbadger/internal/storage/postgres"
+	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 	web "github.com/mbaybarsk/openbadger/internal/web"
 )
 
 const (
 	pageLogin       = "login"
 	pageDashboard   = "dashboard"
-	pageNodes       = "nodes"
 	pageJobs        = "jobs"
 	pageSchedules   = "schedules"
 	pageAssets      = "assets"
@@ -39,7 +36,6 @@ var (
 type webUI struct {
 	auth      *adminAuthService
 	templates *templateSet
-	nodes     *nodeService
 	jobs      *jobService
 	schedules *scheduleService
 	assets    *assetService
@@ -63,19 +59,12 @@ type loginPageData struct {
 
 type dashboardPageData struct {
 	basePageData
-	NodeCount         int
 	JobCount          int
 	ScheduleCount     int
 	AssetCount        int
-	RecentNodes       []nodes.DebugRecord
 	RecentJobs        []jobtypes.Record
 	UpcomingSchedules []schedules.Record
-	RecentAssets      []postgres.AssetListItem
-}
-
-type nodesPageData struct {
-	basePageData
-	Nodes []nodes.DebugRecord
+	RecentAssets      []sqlite.AssetListItem
 }
 
 type jobsPageData struct {
@@ -90,12 +79,12 @@ type schedulesPageData struct {
 
 type assetsPageData struct {
 	basePageData
-	Assets []postgres.AssetListItem
+	Assets []sqlite.AssetListItem
 }
 
 type assetDetailPageData struct {
 	basePageData
-	Detail postgres.AssetDetail
+	Detail sqlite.AssetDetail
 }
 
 func newWebUI(options HandlerOptions) *webUI {
@@ -103,7 +92,6 @@ func newWebUI(options HandlerOptions) *webUI {
 	return &webUI{
 		auth:      options.AdminAuthService,
 		templates: templates,
-		nodes:     options.NodeService,
 		jobs:      options.JobService,
 		schedules: options.ScheduleService,
 		assets:    options.AssetService,
@@ -144,7 +132,7 @@ func newTemplateSet() (*templateSet, error) {
 	}
 
 	pages := map[string]*template.Template{}
-	for _, page := range []string{pageLogin, pageDashboard, pageNodes, pageJobs, pageSchedules, pageAssets, pageAssetDetail} {
+	for _, page := range []string{pageLogin, pageDashboard, pageJobs, pageSchedules, pageAssets, pageAssetDetail} {
 		tmpl, err := template.New("layout").Funcs(funcs).ParseFS(web.TemplatesFS, "templates/layout.tmpl", "templates/"+page+".tmpl")
 		if err != nil {
 			return nil, fmt.Errorf("parse template %q: %w", page, err)
@@ -250,11 +238,6 @@ func (w *webUI) dashboardHandler(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nodeRecords, err := w.nodes.ListNodes(r.Context())
-	if err != nil {
-		writePageError(rw, err)
-		return
-	}
 	jobRecords, err := w.jobs.List(r.Context(), webListLimit)
 	if err != nil {
 		writePageError(rw, err)
@@ -271,44 +254,21 @@ func (w *webUI) dashboardHandler(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sortNodesForDisplay(nodeRecords)
 	data := dashboardPageData{
 		basePageData: basePageData{
 			Title:         "Overview",
 			CurrentPath:   "/",
 			AdminUsername: adminUsernameFromContext(r.Context()),
 		},
-		NodeCount:         len(nodeRecords),
 		JobCount:          len(jobRecords),
 		ScheduleCount:     len(scheduleRecords),
 		AssetCount:        len(assetRecords),
-		RecentNodes:       limitNodes(nodeRecords, webRecentLimit),
 		RecentJobs:        limitJobs(jobRecords, webRecentLimit),
 		UpcomingSchedules: limitSchedules(scheduleRecords, webRecentLimit),
 		RecentAssets:      limitAssets(assetRecords, webRecentLimit),
 	}
 
 	w.render(rw, pageDashboard, data)
-}
-
-func (w *webUI) nodesPageHandler(rw http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		rw.Header().Set("Allow", http.MethodGet)
-		rw.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-
-	records, err := w.nodes.ListNodes(r.Context())
-	if err != nil {
-		writePageError(rw, err)
-		return
-	}
-
-	sortNodesForDisplay(records)
-	w.render(rw, pageNodes, nodesPageData{
-		basePageData: basePageData{Title: "Nodes", CurrentPath: "/nodes", AdminUsername: adminUsernameFromContext(r.Context())},
-		Nodes:        records,
-	})
 }
 
 func (w *webUI) jobsPageHandler(rw http.ResponseWriter, r *http.Request) {
@@ -405,27 +365,11 @@ func writePageError(rw http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &unavailable):
 		http.Error(rw, err.Error(), http.StatusServiceUnavailable)
-	case errors.Is(err, postgres.ErrAssetNotFound):
+	case errors.Is(err, sqlite.ErrAssetNotFound):
 		http.Error(rw, err.Error(), http.StatusNotFound)
 	default:
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 	}
-}
-
-func sortNodesForDisplay(records []nodes.DebugRecord) {
-	sort.Slice(records, func(i int, j int) bool {
-		if records[i].CreatedAt.Equal(records[j].CreatedAt) {
-			return records[i].NodeID < records[j].NodeID
-		}
-		return records[i].CreatedAt.After(records[j].CreatedAt)
-	})
-}
-
-func limitNodes(records []nodes.DebugRecord, limit int) []nodes.DebugRecord {
-	if len(records) <= limit {
-		return append([]nodes.DebugRecord(nil), records...)
-	}
-	return append([]nodes.DebugRecord(nil), records[:limit]...)
 }
 
 func limitJobs(records []jobtypes.Record, limit int) []jobtypes.Record {
@@ -442,9 +386,9 @@ func limitSchedules(records []schedules.Record, limit int) []schedules.Record {
 	return append([]schedules.Record(nil), records[:limit]...)
 }
 
-func limitAssets(records []postgres.AssetListItem, limit int) []postgres.AssetListItem {
+func limitAssets(records []sqlite.AssetListItem, limit int) []sqlite.AssetListItem {
 	if len(records) <= limit {
-		return append([]postgres.AssetListItem(nil), records...)
+		return append([]sqlite.AssetListItem(nil), records...)
 	}
-	return append([]postgres.AssetListItem(nil), records[:limit]...)
+	return append([]sqlite.AssetListItem(nil), records[:limit]...)
 }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/mbaybarsk/openbadger/internal/ops"
 	"github.com/mbaybarsk/openbadger/internal/schedules"
-	"github.com/mbaybarsk/openbadger/internal/storage/postgres"
+	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 )
 
 const defaultSchedulerBatchSize = 16
@@ -86,12 +86,12 @@ func (s *schedulerService) RunOnce(ctx context.Context, logger *slog.Logger) (in
 
 	created := 0
 	for _, due := range dueSchedules {
-		payload, err := postgres.BuildScheduleJobPayload(due)
+		payload, err := sqlite.BuildScheduleJobPayload(due)
 		if err != nil {
 			return created, fmt.Errorf("build job payload for schedule %q: %w", due.Schedule.ID, err)
 		}
 
-		if _, err := s.store.CreateJob(ctx, postgres.CreateJobParams{
+		if _, err := s.store.CreateJob(ctx, sqlite.CreateJobParams{
 			SiteID:     due.Schedule.SiteID,
 			Kind:       "scan",
 			Capability: due.ScanProfile.Capability,
@@ -105,7 +105,7 @@ func (s *schedulerService) RunOnce(ctx context.Context, logger *slog.Logger) (in
 			return created, fmt.Errorf("calculate next run for schedule %q: %w", due.Schedule.ID, err)
 		}
 
-		if _, err := s.store.MarkScheduleRun(ctx, postgres.UpdateScheduleRunParams{
+		if _, err := s.store.MarkScheduleRun(ctx, sqlite.UpdateScheduleRunParams{
 			ScheduleID: due.Schedule.ID,
 			RunAt:      now,
 			NextRunAt:  nextRunAt,

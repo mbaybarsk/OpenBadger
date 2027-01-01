@@ -374,7 +374,6 @@ func (s *memoryStore) CreateSighting(_ context.Context, params CreateSightingPar
 		ObservationType:  params.ObservationType,
 		ObservationScope: params.ObservationScope,
 		JobID:            params.JobID,
-		NodeID:           params.NodeID,
 		ObservedAt:       params.ObservedAt.UTC(),
 		FirstSeen:        params.FirstSeen,
 		LastSeen:         params.LastSeen,

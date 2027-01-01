@@ -1,9 +1,4 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env sh
+set -eu
 
-if [[ -z "${OPENBADGER_DATABASE_URL:-}" ]]; then
-	echo "OPENBADGER_DATABASE_URL is required" >&2
-	exit 1
-fi
-
-go run ./cmd/openbadger migrate
+exec go run ./cmd/openbadger migrate

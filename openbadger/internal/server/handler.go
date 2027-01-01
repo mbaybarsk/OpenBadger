@@ -3,11 +3,13 @@ package server
 import (
 	"encoding/json"
 	"expvar"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 )
 
 type HandlerOptions struct {
-	NodeService              *nodeService
 	JobService               *jobService
 	ObservationService       *observationService
 	AssetService             *assetService
@@ -30,15 +32,9 @@ func newHandler(options HandlerOptions) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/readyz", readyHandler)
-	mux.HandleFunc("/api/v1/nodes/enroll", nodeEnrollHandler(options.NodeService))
-	mux.HandleFunc("/api/v1/nodes/heartbeat", nodeHeartbeatHandler(options.NodeService))
-	mux.HandleFunc("/api/v1/jobs/lease", jobLeaseHandler(options.JobService))
-	mux.HandleFunc("/api/v1/jobs/", jobStatusHandler(options.JobService))
-	mux.HandleFunc("/api/v1/observations/batch", observationBatchHandler(options.ObservationService))
 	mux.HandleFunc("/api/v1/assets.csv", assetsCSVHandler(options.AssetService))
 	mux.HandleFunc("/api/v1/assets/", assetDetailHandler(options.AssetService))
 	mux.HandleFunc("/api/v1/assets", assetsHandler(options.AssetService))
-	mux.HandleFunc("/debug/nodes", debugNodesHandler(options.NodeService))
 	mux.HandleFunc("/debug/jobs", debugJobsHandler(options.JobService))
 	mux.HandleFunc("/debug/observations", debugObservationsHandler(options.ObservationService))
 	mux.HandleFunc("/debug/target-ranges", debugTargetRangesHandler(options.TargetRangeService))
@@ -50,7 +46,6 @@ func newHandler(options HandlerOptions) http.Handler {
 	webUI := newWebUI(options)
 	mux.Handle("/login", webUI.loginHandler())
 	mux.Handle("/logout", webUI.requireAuth(http.HandlerFunc(webUI.logoutHandler)))
-	mux.Handle("/nodes", webUI.requireAuth(http.HandlerFunc(webUI.nodesPageHandler)))
 	mux.Handle("/jobs", webUI.requireAuth(http.HandlerFunc(webUI.jobsPageHandler)))
 	mux.Handle("/schedules", webUI.requireAuth(http.HandlerFunc(webUI.schedulesPageHandler)))
 	mux.Handle("/assets/", webUI.requireAuth(http.HandlerFunc(webUI.assetDetailPageHandler)))
@@ -86,4 +81,35 @@ func writeJSON(w http.ResponseWriter, statusCode int, payload any) {
 
 func writeJSONError(w http.ResponseWriter, statusCode int, message string) {
 	writeJSON(w, statusCode, errorResponse{Error: message})
+}
+
+func decodeJSON(r *http.Request, target any) error {
+	if r == nil || r.Body == nil {
+		return fmt.Errorf("request body is required")
+	}
+
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("unexpected trailing data")
+	}
+
+	return nil
+}
+
+func isValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "is required") ||
+		strings.Contains(message, "is invalid") ||
+		strings.Contains(message, "must be") ||
+		strings.Contains(message, "invalid ")
 }

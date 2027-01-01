@@ -18,10 +18,10 @@ import (
 func TestDebugTargetRangesHandlerCreatesTargetRange(t *testing.T) {
 	t.Parallel()
 
-	store := newScheduledMemoryStore()
+	store := newTestSQLiteRepo(t)
 	handler := newHandler(HandlerOptions{TargetRangeService: newTargetRangeService(store)})
 
-	req := httptest.NewRequest(http.MethodPost, "/debug/target-ranges", strings.NewReader(`{"site_id":"site-1","name":"branch-a","cidr":"192.0.2.0/24","exclusions":["192.0.2.10"]}`))
+	req := httptest.NewRequest(http.MethodPost, "/debug/target-ranges", strings.NewReader(`{"site_id":"default","name":"branch-a","cidr":"192.0.2.0/24","exclusions":["192.0.2.10"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
@@ -44,10 +44,10 @@ func TestDebugTargetRangesHandlerCreatesTargetRange(t *testing.T) {
 func TestDebugScanProfilesHandlerCreatesScanProfile(t *testing.T) {
 	t.Parallel()
 
-	store := newScheduledMemoryStore()
+	store := newTestSQLiteRepo(t)
 	handler := newHandler(HandlerOptions{ScanProfileService: newScanProfileService(store)})
 
-	req := httptest.NewRequest(http.MethodPost, "/debug/scan-profiles", strings.NewReader(`{"site_id":"site-1","name":"icmp-default","capability":"icmp","timeout_ms":1500,"retry_count":1,"concurrency":4}`))
+	req := httptest.NewRequest(http.MethodPost, "/debug/scan-profiles", strings.NewReader(`{"site_id":"default","name":"icmp-default","capability":"icmp","timeout_ms":1500,"retry_count":1,"concurrency":4}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
@@ -70,10 +70,10 @@ func TestDebugScanProfilesHandlerCreatesScanProfile(t *testing.T) {
 func TestDebugCredentialProfilesHandlerCreatesCredentialProfile(t *testing.T) {
 	t.Parallel()
 
-	store := newScheduledMemoryStore()
+	store := newTestSQLiteRepo(t)
 	handler := newHandler(HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
 
-	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"site-1","name":"snmp-v2c-default","protocol":"snmp","snmp":{"version":"v2c","community":"public"}}`))
+	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"default","name":"snmp-v2c-default","protocol":"snmp","snmp":{"version":"v2c","community":"public"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
@@ -100,10 +100,10 @@ func TestDebugCredentialProfilesHandlerCreatesCredentialProfile(t *testing.T) {
 func TestDebugCredentialProfilesHandlerCreatesSSHCredentialProfile(t *testing.T) {
 	t.Parallel()
 
-	store := newScheduledMemoryStore()
+	store := newTestSQLiteRepo(t)
 	handler := newHandler(HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
 
-	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"site-1","name":"linux-ssh-default","protocol":"ssh","ssh":{"username":"observer","password":"secret-password"}}`))
+	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"default","name":"linux-ssh-default","protocol":"ssh","ssh":{"username":"observer","password":"secret-password"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
@@ -130,10 +130,10 @@ func TestDebugCredentialProfilesHandlerCreatesSSHCredentialProfile(t *testing.T)
 func TestDebugCredentialProfilesHandlerCreatesWinRMCredentialProfile(t *testing.T) {
 	t.Parallel()
 
-	store := newScheduledMemoryStore()
+	store := newTestSQLiteRepo(t)
 	handler := newHandler(HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
 
-	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"site-1","name":"windows-winrm-default","protocol":"winrm","winrm":{"username":"administrator","password":"secret-password"}}`))
+	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"default","name":"windows-winrm-default","protocol":"winrm","winrm":{"username":"administrator","password":"secret-password"}}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
@@ -160,19 +160,19 @@ func TestDebugCredentialProfilesHandlerCreatesWinRMCredentialProfile(t *testing.
 func TestDebugSchedulesHandlerCreatesSchedule(t *testing.T) {
 	t.Parallel()
 
-	store := newScheduledMemoryStore()
-	targetRange, err := store.CreateTargetRange(context.Background(), targets.CreateRequest{SiteID: "site-1", Name: "branch-a", CIDR: "192.0.2.0/24"})
+	store := newTestSQLiteRepo(t)
+	targetRange, err := store.CreateTargetRange(context.Background(), targets.CreateRequest{SiteID: "default", Name: "branch-a", CIDR: "192.0.2.0/24"})
 	if err != nil {
 		t.Fatalf("CreateTargetRange returned error: %v", err)
 	}
 
-	profile, err := store.CreateScanProfile(context.Background(), profiles.CreateScanProfileRequest{SiteID: "site-1", Name: "icmp-default", Capability: "icmp"})
+	profile, err := store.CreateScanProfile(context.Background(), profiles.CreateScanProfileRequest{SiteID: "default", Name: "icmp-default", Capability: "icmp"})
 	if err != nil {
 		t.Fatalf("CreateScanProfile returned error: %v", err)
 	}
 
 	handler := newHandler(HandlerOptions{ScheduleService: newScheduleService(store)})
-	req := httptest.NewRequest(http.MethodPost, "/debug/schedules", strings.NewReader(`{"site_id":"site-1","name":"every-five","cron_expression":"*/5 * * * *","target_range_id":"`+targetRange.ID+`","scan_profile_id":"`+profile.ID+`"}`))
+	req := httptest.NewRequest(http.MethodPost, "/debug/schedules", strings.NewReader(`{"site_id":"default","name":"every-five","cron_expression":"*/5 * * * *","target_range_id":"`+targetRange.ID+`","scan_profile_id":"`+profile.ID+`"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 

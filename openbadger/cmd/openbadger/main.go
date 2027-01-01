@@ -12,20 +12,16 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/mbaybarsk/openbadger/internal/collector"
 	"github.com/mbaybarsk/openbadger/internal/config"
 	"github.com/mbaybarsk/openbadger/internal/logging"
-	"github.com/mbaybarsk/openbadger/internal/sensor"
 	"github.com/mbaybarsk/openbadger/internal/server"
-	"github.com/mbaybarsk/openbadger/internal/storage/postgres"
+	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 	"github.com/mbaybarsk/openbadger/internal/version"
 )
 
 const (
-	modeServer    = "server"
-	modeCollector = "collector"
-	modeSensor    = "sensor"
-	modeMigrate   = "migrate"
+	modeServer  = "server"
+	modeMigrate = "migrate"
 )
 
 type command struct {
@@ -79,11 +75,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	switch cmd.mode {
 	case modeServer:
-		return server.Run(ctx, cfg.Server, cfg.Database, logger)
-	case modeCollector:
-		return collector.Run(ctx, cfg.Collector, logger)
-	case modeSensor:
-		return sensor.Run(ctx, cfg.Sensor, logger)
+		return server.Run(ctx, cfg.Server, cfg.Worker, cfg.Database, logger)
 	case modeMigrate:
 		return runMigrate(ctx, cfg.Database, logger)
 	default:
@@ -109,14 +101,18 @@ func parseArgs(args []string) (command, error) {
 		return command{showVersion: true}, nil
 	}
 
+	if fs.NArg() == 0 {
+		return command{mode: modeServer}, nil
+	}
+
 	if fs.NArg() != 1 {
-		return command{}, fmt.Errorf("expected exactly one mode\n\n%s", usage())
+		return command{}, fmt.Errorf("expected at most one mode\n\n%s", usage())
 	}
 
 	mode := strings.ToLower(fs.Arg(0))
 
 	switch mode {
-	case modeServer, modeCollector, modeSensor, modeMigrate:
+	case modeServer, modeMigrate:
 		return command{mode: mode}, nil
 	default:
 		return command{}, fmt.Errorf("unknown mode %q\n\n%s", mode, usage())
@@ -124,15 +120,15 @@ func parseArgs(args []string) (command, error) {
 }
 
 func runMigrate(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Logger) error {
-	logger.Info("starting mode", "database_configured", cfg.URL != "")
+	logger.Info("starting mode", "database_path", cfg.Path)
 
-	db, err := postgres.Open(ctx, cfg.URL)
+	db, err := sqlite.Open(ctx, cfg.Path)
 	if err != nil {
-		return fmt.Errorf("open postgres: %w", err)
+		return fmt.Errorf("open sqlite: %w", err)
 	}
 	defer db.Close()
 
-	applied, err := postgres.ApplyMigrations(ctx, db, logger)
+	applied, err := sqlite.ApplyMigrations(ctx, db, logger)
 	if err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
@@ -142,11 +138,9 @@ func runMigrate(ctx context.Context, cfg config.DatabaseConfig, logger *slog.Log
 }
 
 func usage() string {
-	return `Usage: openbadger [--version] <mode>
+	return `Usage: openbadger [--version] [mode]
 
 Modes:
-  server     start the central server runtime
-  collector  start the active collection runtime
-  sensor     start the passive sensor runtime
+  server     start the monolithic server, scheduler, and scan worker (default)
   migrate    run database migrations`
 }

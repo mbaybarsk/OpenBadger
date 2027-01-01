@@ -2,24 +2,9 @@
 <section>
   <h2>Overview</h2>
   <div class="summary">
-    <div class="panel"><div class="muted">Nodes</div><strong>{{.NodeCount}}</strong></div>
     <div class="panel"><div class="muted">Jobs</div><strong>{{.JobCount}}</strong></div>
     <div class="panel"><div class="muted">Schedules</div><strong>{{.ScheduleCount}}</strong></div>
     <div class="panel"><div class="muted">Assets</div><strong>{{.AssetCount}}</strong></div>
-  </div>
-
-  <div class="panel">
-    <h3>Recent Nodes</h3>
-    <table>
-      <thead><tr><th>Name</th><th>Kind</th><th>Site</th><th>Status</th><th>Last Heartbeat</th></tr></thead>
-      <tbody>
-      {{range .RecentNodes}}
-        <tr><td>{{.Name}}</td><td>{{.Kind}}</td><td>{{.SiteID}}</td><td>{{.HealthStatus}}</td><td>{{formatTimePtr .LastHeartbeatAt}}</td></tr>
-      {{else}}
-        <tr><td colspan="5">No nodes available.</td></tr>
-      {{end}}
-      </tbody>
-    </table>
   </div>
 
   <div class="panel">

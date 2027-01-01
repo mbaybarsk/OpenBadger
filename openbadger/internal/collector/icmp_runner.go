@@ -41,7 +41,8 @@ func (r icmpRunner) Capability() string {
 }
 
 func (r icmpRunner) Run(ctx context.Context, request RunRequest) ([]observations.Observation, error) {
-	if err := validateRunRequest(request); err != nil {
+	request, err := validateRunRequest(request)
+	if err != nil {
 		return nil, err
 	}
 
@@ -78,11 +79,11 @@ func (r icmpRunner) Run(ctx context.Context, request RunRequest) ([]observations
 		}
 
 		observation, err := protocolicmp.NormalizeAliveObservation(protocolicmp.NormalizeRequest{
-			SiteID:      request.Node.SiteID,
+			SiteID:      request.SiteID,
 			JobID:       strings.TrimSpace(request.Job.ID),
-			NodeKind:    string(request.Node.Kind),
-			NodeID:      request.Node.NodeID,
-			NodeName:    request.Node.Name,
+			NodeKind:    request.EmitterKind,
+			NodeID:      request.EmitterID,
+			NodeName:    request.EmitterName,
 			Version:     request.Version,
 			TargetInput: target.Input,
 			IP:          probe.IP,

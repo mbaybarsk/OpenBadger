@@ -9,15 +9,15 @@ import (
 
 	jobtypes "github.com/mbaybarsk/openbadger/internal/jobs"
 	"github.com/mbaybarsk/openbadger/internal/schedules"
-	"github.com/mbaybarsk/openbadger/internal/storage/postgres"
+	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 )
 
 type scheduleStore interface {
 	CreateSchedule(ctx context.Context, params schedules.CreateRequest) (schedules.Record, error)
 	ListSchedules(ctx context.Context, limit int) ([]schedules.Record, error)
-	ListDueSchedules(ctx context.Context, now time.Time, limit int) ([]postgres.DueSchedule, error)
-	MarkScheduleRun(ctx context.Context, params postgres.UpdateScheduleRunParams) (schedules.Record, error)
-	CreateJob(ctx context.Context, params postgres.CreateJobParams) (jobtypes.Record, error)
+	ListDueSchedules(ctx context.Context, now time.Time, limit int) ([]sqlite.DueSchedule, error)
+	MarkScheduleRun(ctx context.Context, params sqlite.UpdateScheduleRunParams) (schedules.Record, error)
+	CreateJob(ctx context.Context, params sqlite.CreateJobParams) (jobtypes.Record, error)
 	DeleteObservationsBefore(ctx context.Context, cutoff time.Time) (int64, error)
 }
 

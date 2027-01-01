@@ -1,46 +1,47 @@
-.PHONY: build test lint migrate run-server run-collector run-sensor install docker-build docker-up docker-down docker-logs
+.PHONY: build build-windows test vet lint migrate run install docker-build docker-up docker-down docker-logs
 
 BINARY := bin/openbadger
+WINDOWS_BINARY := bin/openbadger-windows-amd64.exe
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 DOCKER_COMPOSE ?= docker compose
-SERVER_COMPOSE_FILES := -f deploy/compose/postgres-compose.yml -f deploy/compose/server-compose.yml
+COMPOSE_FILE := deploy/compose/compose.yml
 
 build:
 	mkdir -p $(dir $(BINARY))
-	go build -o $(BINARY) ./cmd/openbadger
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/openbadger
+
+build-windows:
+	mkdir -p $(dir $(WINDOWS_BINARY))
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(WINDOWS_BINARY) ./cmd/openbadger
 
 test:
 	go test ./...
+
+vet:
+	go vet ./...
 
 lint:
 	golangci-lint run
 
 migrate: build
-	@if [ -z "$$OPENBADGER_DATABASE_URL" ]; then echo "OPENBADGER_DATABASE_URL is required" >&2; exit 1; fi
 	./$(BINARY) migrate
 
-run-server: build
+run: build
 	./$(BINARY) server
-
-run-collector: build
-	./$(BINARY) collector
-
-run-sensor: build
-	./$(BINARY) sensor
 
 install: build
 	install -d "$(DESTDIR)$(BINDIR)"
 	install -m 0755 "$(BINARY)" "$(DESTDIR)$(BINDIR)/openbadger"
 
 docker-build:
-	$(DOCKER_COMPOSE) $(SERVER_COMPOSE_FILES) build
+	$(DOCKER_COMPOSE) -f $(COMPOSE_FILE) build
 
 docker-up:
-	$(DOCKER_COMPOSE) $(SERVER_COMPOSE_FILES) up -d --build
+	$(DOCKER_COMPOSE) -f $(COMPOSE_FILE) up -d --build
 
 docker-down:
-	$(DOCKER_COMPOSE) $(SERVER_COMPOSE_FILES) down
+	$(DOCKER_COMPOSE) -f $(COMPOSE_FILE) down
 
 docker-logs:
-	$(DOCKER_COMPOSE) $(SERVER_COMPOSE_FILES) logs -f server
+	$(DOCKER_COMPOSE) -f $(COMPOSE_FILE) logs -f openbadger

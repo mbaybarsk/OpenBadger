@@ -39,7 +39,6 @@
     {{if .AdminUsername}}
       <nav>
         <a href="/" {{if eq .CurrentPath "/"}}class="active"{{end}}>Overview</a>
-        <a href="/nodes" {{if eq .CurrentPath "/nodes"}}class="active"{{end}}>Nodes</a>
         <a href="/jobs" {{if eq .CurrentPath "/jobs"}}class="active"{{end}}>Jobs</a>
         <a href="/schedules" {{if eq .CurrentPath "/schedules"}}class="active"{{end}}>Schedules</a>
         <a href="/assets" {{if eq .CurrentPath "/assets"}}class="active"{{end}}>Assets</a>

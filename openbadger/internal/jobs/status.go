@@ -9,10 +9,9 @@ import (
 )
 
 var (
-	ErrNotFound           = errors.New("job not found")
-	ErrInvalidTransition  = errors.New("job invalid transition")
-	ErrLeaseUnavailable   = errors.New("job lease unavailable")
-	ErrLeaseOwnerMismatch = errors.New("job lease owner mismatch")
+	ErrNotFound          = errors.New("job not found")
+	ErrInvalidTransition = errors.New("job invalid transition")
+	ErrNoQueuedJob       = errors.New("no queued job available")
 )
 
 type Status string
@@ -25,20 +24,17 @@ const (
 )
 
 type Record struct {
-	ID               string          `json:"id"`
-	SiteID           string          `json:"site_id"`
-	NodeID           *string         `json:"node_id,omitempty"`
-	Kind             string          `json:"kind"`
-	Capability       string          `json:"capability"`
-	Payload          json.RawMessage `json:"payload,omitempty"`
-	Status           Status          `json:"status"`
-	LeaseOwnerNodeID *string         `json:"lease_owner_node_id,omitempty"`
-	LeaseExpiresAt   *time.Time      `json:"lease_expires_at,omitempty"`
-	ErrorSummary     string          `json:"error_summary,omitempty"`
-	CreatedAt        time.Time       `json:"created_at"`
-	StartedAt        *time.Time      `json:"started_at,omitempty"`
-	CompletedAt      *time.Time      `json:"completed_at,omitempty"`
-	UpdatedAt        time.Time       `json:"updated_at"`
+	ID           string          `json:"id"`
+	SiteID       string          `json:"site_id"`
+	Kind         string          `json:"kind"`
+	Capability   string          `json:"capability"`
+	Payload      json.RawMessage `json:"payload,omitempty"`
+	Status       Status          `json:"status"`
+	ErrorSummary string          `json:"error_summary,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
+	StartedAt    *time.Time      `json:"started_at,omitempty"`
+	CompletedAt  *time.Time      `json:"completed_at,omitempty"`
+	UpdatedAt    time.Time       `json:"updated_at"`
 }
 
 func NormalizeStatus(value string) Status {

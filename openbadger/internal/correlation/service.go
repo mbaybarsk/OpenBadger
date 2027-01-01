@@ -69,7 +69,6 @@ type Sighting struct {
 	ObservationType  string     `json:"observation_type"`
 	ObservationScope string     `json:"observation_scope"`
 	JobID            *string    `json:"job_id,omitempty"`
-	NodeID           *string    `json:"node_id,omitempty"`
 	ObservedAt       time.Time  `json:"observed_at"`
 	FirstSeen        *time.Time `json:"first_seen,omitempty"`
 	LastSeen         *time.Time `json:"last_seen,omitempty"`
@@ -123,7 +122,6 @@ type CreateSightingParams struct {
 	ObservationType  string
 	ObservationScope string
 	JobID            *string
-	NodeID           *string
 	ObservedAt       time.Time
 	FirstSeen        *time.Time
 	LastSeen         *time.Time
@@ -240,7 +238,6 @@ func (s *Service) Correlate(ctx context.Context, observation observations.Observ
 		ObservationType:  strings.TrimSpace(observation.Type),
 		ObservationScope: strings.TrimSpace(observation.Scope),
 		JobID:            optionalStringPointer(observation.JobID),
-		NodeID:           observationNodeID(observation),
 		ObservedAt:       observation.ObservedAt.UTC(),
 		FirstSeen:        evidence.SightingFirstSeen,
 		LastSeen:         evidence.SightingLastSeen,
@@ -743,14 +740,6 @@ func optionalStringPointer(value string) *string {
 	}
 
 	return &trimmed
-}
-
-func observationNodeID(observation observations.Observation) *string {
-	if observation.Emitter == nil {
-		return nil
-	}
-
-	return optionalStringPointer(observation.Emitter.ID)
 }
 
 func observationConfidence(observation observations.Observation) float64 {

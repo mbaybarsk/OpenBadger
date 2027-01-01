@@ -8,37 +8,42 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/mbaybarsk/openbadger/internal/collector"
 	"github.com/mbaybarsk/openbadger/internal/config"
 	"github.com/mbaybarsk/openbadger/internal/credentials"
-	"github.com/mbaybarsk/openbadger/internal/storage/postgres"
+	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 )
 
-func Run(ctx context.Context, cfg config.ServerConfig, database config.DatabaseConfig, logger *slog.Logger) error {
+func Run(ctx context.Context, cfg config.ServerConfig, workerCfg config.WorkerConfig, database config.DatabaseConfig, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	db, err := postgres.Open(ctx, database.URL)
+	db, err := sqlite.Open(ctx, database.Path)
 	if err != nil {
-		return fmt.Errorf("open postgres: %w", err)
+		return fmt.Errorf("open sqlite: %w", err)
 	}
 	defer db.Close()
+
+	if _, err := sqlite.ApplyMigrations(ctx, db, logger); err != nil {
+		return fmt.Errorf("apply migrations: %w", err)
+	}
 
 	secretBox, err := credentials.NewSecretBox(cfg.CredentialEncryptionKey)
 	if err != nil {
 		return fmt.Errorf("create credential secret box: %w", err)
 	}
 
-	repository := postgres.NewRepositoryWithOptions(db, postgres.RepositoryOptions{SecretBox: secretBox})
+	repository := sqlite.NewRepositoryWithOptions(db, sqlite.RepositoryOptions{SecretBox: secretBox})
 	scheduler := newSchedulerService(repository, nil).WithObservationRetention(cfg.ObservationRetention)
-	nodeService := newNodeService(repository, cfg.EnrollmentToken, nil, nil).WithHeartbeatPolicy(cfg.ExpectedHeartbeatInterval, cfg.StaleAfterMissedHeartbeats)
+	observationSvc := newObservationService(repository)
+	worker := newWorkerService(repository, observationSvc, collector.NewDefaultRegistry(), nil)
 
 	httpServer := &http.Server{
 		Addr: cfg.Address,
 		Handler: newHandler(HandlerOptions{
-			NodeService:              nodeService,
-			JobService:               newJobService(repository, nil),
-			ObservationService:       newObservationService(repository),
+			JobService:               newJobService(repository),
+			ObservationService:       observationSvc,
 			AssetService:             newAssetService(repository),
 			TargetRangeService:       newTargetRangeService(repository),
 			CredentialProfileService: newCredentialProfileService(repository),
@@ -53,9 +58,10 @@ func Run(ctx context.Context, cfg config.ServerConfig, database config.DatabaseC
 
 	httpErrCh := make(chan error, 1)
 	schedulerErrCh := make(chan error, 1)
+	workerErrCh := make(chan error, 1)
 
 	go func() {
-		logger.Info("starting mode", "mode", "server", "address", cfg.Address)
+		logger.Info("starting monolith server", "address", cfg.Address, "database_path", database.Path)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			httpErrCh <- fmt.Errorf("listen and serve: %w", err)
 			return
@@ -68,43 +74,57 @@ func Run(ctx context.Context, cfg config.ServerConfig, database config.DatabaseC
 		schedulerErrCh <- scheduler.Run(runCtx, cfg.SchedulerInterval, logger.With("component", "scheduler"))
 	}()
 
-	select {
-	case <-ctx.Done():
-		logger.Info("stopping mode", "mode", "server", "reason", ctx.Err())
-		cancelRun()
+	go func() {
+		workerErrCh <- worker.Run(runCtx, workerCfg.PollInterval, workerCfg.Concurrency, logger.With("component", "worker"))
+	}()
 
+	shutdownHTTP := func() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout(cfg.ShutdownTimeout))
 		defer cancel()
+		return httpServer.Shutdown(shutdownCtx)
+	}
 
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+	select {
+	case <-ctx.Done():
+		logger.Info("stopping monolith server", "reason", ctx.Err())
+		cancelRun()
+
+		if err := shutdownHTTP(); err != nil {
 			return fmt.Errorf("shutdown server: %w", err)
 		}
 
 		httpErr := <-httpErrCh
 		schedulerErr := <-schedulerErrCh
+		workerErr := <-workerErrCh
 		if httpErr != nil {
 			return httpErr
 		}
-
-		return schedulerErr
+		if schedulerErr != nil {
+			return schedulerErr
+		}
+		return workerErr
 	case err := <-httpErrCh:
 		cancelRun()
 		<-schedulerErrCh
+		<-workerErrCh
 		return err
 	case err := <-schedulerErrCh:
 		cancelRun()
-
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout(cfg.ShutdownTimeout))
-		defer cancel()
-
-		if shutdownErr := httpServer.Shutdown(shutdownCtx); shutdownErr != nil {
+		if shutdownErr := shutdownHTTP(); shutdownErr != nil {
 			return fmt.Errorf("shutdown server after scheduler error: %w", shutdownErr)
 		}
-
 		<-httpErrCh
+		<-workerErrCh
+		return err
+	case err := <-workerErrCh:
+		cancelRun()
+		if shutdownErr := shutdownHTTP(); shutdownErr != nil {
+			return fmt.Errorf("shutdown server after worker error: %w", shutdownErr)
+		}
+		<-httpErrCh
+		<-schedulerErrCh
 		return err
 	}
-
 }
 
 func shutdownTimeout(timeout time.Duration) time.Duration {

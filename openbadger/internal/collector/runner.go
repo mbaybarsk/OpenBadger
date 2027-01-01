@@ -8,8 +8,13 @@ import (
 
 	"github.com/google/uuid"
 	jobtypes "github.com/mbaybarsk/openbadger/internal/jobs"
-	"github.com/mbaybarsk/openbadger/internal/nodes"
 	"github.com/mbaybarsk/openbadger/internal/observations"
+)
+
+const (
+	DefaultEmitterKind = "monolith"
+	DefaultEmitterID   = "local"
+	DefaultEmitterName = "openbadger"
 )
 
 type Runner interface {
@@ -18,17 +23,37 @@ type Runner interface {
 }
 
 type RunRequest struct {
-	Job     jobtypes.Record
-	Node    nodes.State
-	Version string
+	Job         jobtypes.Record
+	SiteID      string
+	EmitterKind string
+	EmitterID   string
+	EmitterName string
+	Version     string
 }
 
-type runnerRegistry struct {
+func (r RunRequest) normalized() RunRequest {
+	out := r
+	if strings.TrimSpace(out.SiteID) == "" {
+		out.SiteID = strings.TrimSpace(out.Job.SiteID)
+	}
+	if strings.TrimSpace(out.EmitterKind) == "" {
+		out.EmitterKind = DefaultEmitterKind
+	}
+	if strings.TrimSpace(out.EmitterID) == "" {
+		out.EmitterID = DefaultEmitterID
+	}
+	if strings.TrimSpace(out.EmitterName) == "" {
+		out.EmitterName = DefaultEmitterName
+	}
+	return out
+}
+
+type Registry struct {
 	byCapability map[string]Runner
 }
 
-func newRunnerRegistry(runners ...Runner) runnerRegistry {
-	registry := runnerRegistry{byCapability: make(map[string]Runner, len(runners))}
+func NewRegistry(runners ...Runner) Registry {
+	registry := Registry{byCapability: make(map[string]Runner, len(runners))}
 	for _, runner := range runners {
 		if runner == nil {
 			continue
@@ -40,7 +65,17 @@ func newRunnerRegistry(runners ...Runner) runnerRegistry {
 	return registry
 }
 
-func (r runnerRegistry) Select(job jobtypes.Record) Runner {
+func NewDefaultRegistry() Registry {
+	return NewRegistry(
+		newDemoRunner(nil),
+		newICMPRunner(nil, nil),
+		newSNMPRunner(nil, nil),
+		newSSHRunner(nil, nil),
+		newWinRMRunner(nil, nil),
+	)
+}
+
+func (r Registry) Select(job jobtypes.Record) Runner {
 	if strings.EqualFold(strings.TrimSpace(job.Kind), "demo") {
 		return r.byCapability["demo"]
 	}
@@ -65,7 +100,8 @@ func (r demoRunner) Capability() string {
 }
 
 func (r demoRunner) Run(_ context.Context, request RunRequest) ([]observations.Observation, error) {
-	if err := validateRunRequest(request); err != nil {
+	request, err := validateRunRequest(request)
+	if err != nil {
 		return nil, err
 	}
 
@@ -80,12 +116,12 @@ func (r demoRunner) Run(_ context.Context, request RunRequest) ([]observations.O
 		ObservationID: uuid.NewString(),
 		Type:          "icmp.alive",
 		Scope:         "sighting",
-		SiteID:        request.Node.SiteID,
+		SiteID:        request.SiteID,
 		JobID:         strings.TrimSpace(request.Job.ID),
 		Emitter: &observations.Emitter{
-			Kind:       string(request.Node.Kind),
-			ID:         request.Node.NodeID,
-			Name:       request.Node.Name,
+			Kind:       request.EmitterKind,
+			ID:         request.EmitterID,
+			Name:       request.EmitterName,
 			Version:    strings.TrimSpace(request.Version),
 			Capability: protocol,
 		},
@@ -117,16 +153,13 @@ func (r demoRunner) Run(_ context.Context, request RunRequest) ([]observations.O
 	return []observations.Observation{observation}, nil
 }
 
-func validateRunRequest(request RunRequest) error {
-	if strings.TrimSpace(request.Node.NodeID) == "" {
-		return fmt.Errorf("runner node id is required")
+func validateRunRequest(request RunRequest) (RunRequest, error) {
+	req := request.normalized()
+	if strings.TrimSpace(req.SiteID) == "" {
+		return RunRequest{}, fmt.Errorf("runner site id is required")
 	}
 
-	if strings.TrimSpace(request.Node.SiteID) == "" {
-		return fmt.Errorf("runner site id is required")
-	}
-
-	return nil
+	return req, nil
 }
 
 func timeRef(value time.Time) *time.Time {

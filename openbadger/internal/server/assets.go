@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mbaybarsk/openbadger/internal/storage/postgres"
+	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 )
 
 type assetStore interface {
-	ListAssets(ctx context.Context, params postgres.ListAssetsParams) ([]postgres.AssetListItem, error)
-	GetAssetDetail(ctx context.Context, assetID string) (postgres.AssetDetail, error)
+	ListAssets(ctx context.Context, params sqlite.ListAssetsParams) ([]sqlite.AssetListItem, error)
+	GetAssetDetail(ctx context.Context, assetID string) (sqlite.AssetDetail, error)
 }
 
 type assetService struct {
@@ -26,17 +26,17 @@ func newAssetService(store assetStore) *assetService {
 	return &assetService{store: store}
 }
 
-func (s *assetService) List(ctx context.Context, siteID string, limit int) ([]postgres.AssetListItem, error) {
+func (s *assetService) List(ctx context.Context, siteID string, limit int) ([]sqlite.AssetListItem, error) {
 	if s == nil || s.store == nil {
 		return nil, errServiceUnavailable("asset")
 	}
 
-	return s.store.ListAssets(ctx, postgres.ListAssetsParams{SiteID: strings.TrimSpace(siteID), Limit: limit})
+	return s.store.ListAssets(ctx, sqlite.ListAssetsParams{SiteID: strings.TrimSpace(siteID), Limit: limit})
 }
 
-func (s *assetService) Detail(ctx context.Context, assetID string) (postgres.AssetDetail, error) {
+func (s *assetService) Detail(ctx context.Context, assetID string) (sqlite.AssetDetail, error) {
 	if s == nil || s.store == nil {
-		return postgres.AssetDetail{}, errServiceUnavailable("asset")
+		return sqlite.AssetDetail{}, errServiceUnavailable("asset")
 	}
 
 	return s.store.GetAssetDetail(ctx, assetID)
@@ -190,7 +190,7 @@ func writeAssetError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &unavailable):
 		writeJSONError(w, http.StatusServiceUnavailable, err.Error())
-	case errors.Is(err, postgres.ErrAssetNotFound):
+	case errors.Is(err, sqlite.ErrAssetNotFound):
 		writeJSONError(w, http.StatusNotFound, err.Error())
 	case isValidationError(err):
 		writeJSONError(w, http.StatusBadRequest, err.Error())

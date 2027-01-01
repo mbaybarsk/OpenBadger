@@ -1,0 +1,29 @@
+services:
+  openbadger:
+    build:
+      context: ../..
+      dockerfile: deploy/container/Dockerfile
+    image: openbadger:local
+    command: ["server"]
+    env_file:
+      - ./openbadger.env
+    environment:
+      OPENBADGER_DATABASE_PATH: ${OPENBADGER_DATABASE_PATH:-/var/lib/openbadger/openbadger.db}
+      OPENBADGER_SERVER_ADDRESS: ${OPENBADGER_SERVER_ADDRESS:-0.0.0.0:8080}
+      OPENBADGER_SERVER_ADMIN_USERNAME: ${OPENBADGER_SERVER_ADMIN_USERNAME:-admin}
+      OPENBADGER_SERVER_ADMIN_PASSWORD: ${OPENBADGER_SERVER_ADMIN_PASSWORD}
+      OPENBADGER_SERVER_ADMIN_SESSION_SECRET: ${OPENBADGER_SERVER_ADMIN_SESSION_SECRET}
+      OPENBADGER_SERVER_CREDENTIAL_ENCRYPTION_KEY: ${OPENBADGER_SERVER_CREDENTIAL_ENCRYPTION_KEY}
+      OPENBADGER_SERVER_OBSERVATION_RETENTION: ${OPENBADGER_SERVER_OBSERVATION_RETENTION:-720h}
+      OPENBADGER_WORKER_CONCURRENCY: ${OPENBADGER_WORKER_CONCURRENCY:-2}
+      OPENBADGER_WORKER_POLL_INTERVAL: ${OPENBADGER_WORKER_POLL_INTERVAL:-1s}
+    cap_add:
+      - NET_RAW
+    ports:
+      - "8080:8080"
+    volumes:
+      - openbadger_data:/var/lib/openbadger
+    restart: unless-stopped
+
+volumes:
+  openbadger_data:

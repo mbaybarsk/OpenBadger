@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestParseArgsDefaultsToServerMode(t *testing.T) {
+	t.Parallel()
+
+	cmd, err := parseArgs(nil)
+	if err != nil {
+		t.Fatalf("parseArgs returned error: %v", err)
+	}
+
+	if cmd.mode != modeServer {
+		t.Fatalf("mode = %q, want %q", cmd.mode, modeServer)
+	}
+}
+
 func TestParseArgsAcceptsKnownMode(t *testing.T) {
 	t.Parallel()
 

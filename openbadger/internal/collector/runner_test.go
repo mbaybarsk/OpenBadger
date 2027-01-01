@@ -10,7 +10,6 @@ import (
 
 	"github.com/mbaybarsk/openbadger/internal/credentials"
 	jobtypes "github.com/mbaybarsk/openbadger/internal/jobs"
-	"github.com/mbaybarsk/openbadger/internal/nodes"
 	"github.com/mbaybarsk/openbadger/internal/observations"
 	protocolicmp "github.com/mbaybarsk/openbadger/internal/protocols/icmp"
 	protocolsnmp "github.com/mbaybarsk/openbadger/internal/protocols/snmp"
@@ -30,12 +29,10 @@ func TestDemoRunnerRun(t *testing.T) {
 			Kind:       "demo",
 			Capability: "icmp",
 		},
-		Node: nodes.State{
-			NodeID: "node-1",
-			SiteID: "site-1",
-			Kind:   nodes.KindCollector,
-			Name:   "collector-1",
-		},
+		SiteID:      "site-1",
+		EmitterKind: DefaultEmitterKind,
+		EmitterID:   "node-1",
+		EmitterName: "collector-1",
 		Version: "0.1.0",
 	})
 	if err != nil {
@@ -120,12 +117,10 @@ func TestICMPRunnerRun(t *testing.T) {
 			Capability: "icmp",
 			Payload:    payload,
 		},
-		Node: nodes.State{
-			NodeID: "node-1",
-			SiteID: "site-1",
-			Kind:   nodes.KindCollector,
-			Name:   "collector-1",
-		},
+		SiteID:      "site-1",
+		EmitterKind: DefaultEmitterKind,
+		EmitterID:   "node-1",
+		EmitterName: "collector-1",
 		Version: "0.1.0",
 	})
 	if err != nil {
@@ -166,7 +161,8 @@ func TestICMPRunnerRunReturnsProbeErrors(t *testing.T) {
 
 	_, err := runner.Run(context.Background(), RunRequest{
 		Job:  jobtypes.Record{ID: "job-icmp-2", Kind: "scan", Capability: "icmp", Payload: payload},
-		Node: nodes.State{NodeID: "node-1", SiteID: "site-1", Kind: nodes.KindCollector},
+		SiteID:    "site-1",
+		EmitterID: "node-1",
 	})
 	if err == nil {
 		t.Fatal("Run returned nil error, want probe error")
@@ -207,7 +203,9 @@ func TestSNMPRunnerRun(t *testing.T) {
 
 	results, err := runner.Run(context.Background(), RunRequest{
 		Job:     jobtypes.Record{ID: "job-snmp-1", Kind: "scan", Capability: "snmp", Payload: payload},
-		Node:    nodes.State{NodeID: "node-1", SiteID: "site-1", Kind: nodes.KindCollector, Name: "collector-1"},
+		SiteID:      "site-1",
+		EmitterID:   "node-1",
+		EmitterName: "collector-1",
 		Version: "0.1.0",
 	})
 	if err != nil {
@@ -277,7 +275,9 @@ func TestSSHRunnerRun(t *testing.T) {
 
 	results, err := runner.Run(context.Background(), RunRequest{
 		Job:     jobtypes.Record{ID: "job-ssh-1", Kind: "scan", Capability: "ssh", Payload: payload},
-		Node:    nodes.State{NodeID: "node-1", SiteID: "site-1", Kind: nodes.KindCollector, Name: "collector-1"},
+		SiteID:      "site-1",
+		EmitterID:   "node-1",
+		EmitterName: "collector-1",
 		Version: "0.1.0",
 	})
 	if err != nil {
@@ -310,7 +310,8 @@ func TestSSHRunnerSkipsNoResponse(t *testing.T) {
 
 	results, err := runner.Run(context.Background(), RunRequest{
 		Job:  jobtypes.Record{ID: "job-ssh-2", Kind: "scan", Capability: "ssh", Payload: payload},
-		Node: nodes.State{NodeID: "node-1", SiteID: "site-1", Kind: nodes.KindCollector},
+		SiteID:    "site-1",
+		EmitterID: "node-1",
 	})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
@@ -378,7 +379,9 @@ func TestWinRMRunnerRun(t *testing.T) {
 
 	results, err := runner.Run(context.Background(), RunRequest{
 		Job:     jobtypes.Record{ID: "job-winrm-1", Kind: "scan", Capability: "winrm", Payload: payload},
-		Node:    nodes.State{NodeID: "node-1", SiteID: "site-1", Kind: nodes.KindCollector, Name: "collector-1"},
+		SiteID:      "site-1",
+		EmitterID:   "node-1",
+		EmitterName: "collector-1",
 		Version: "0.1.0",
 	})
 	if err != nil {
@@ -411,7 +414,8 @@ func TestWinRMRunnerSkipsNoResponse(t *testing.T) {
 
 	results, err := runner.Run(context.Background(), RunRequest{
 		Job:  jobtypes.Record{ID: "job-winrm-2", Kind: "scan", Capability: "winrm", Payload: payload},
-		Node: nodes.State{NodeID: "node-1", SiteID: "site-1", Kind: nodes.KindCollector},
+		SiteID:    "site-1",
+		EmitterID: "node-1",
 	})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
