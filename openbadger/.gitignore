@@ -2,6 +2,12 @@
 /bin/
 *.exe
 
+# local sqlite data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
 # go
 vendor/
 
