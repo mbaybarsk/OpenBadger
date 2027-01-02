@@ -33,6 +33,13 @@ func newObservationService(store observationStore) *observationService {
 	return service
 }
 
+func (s *observationService) WithEventRecorder(recorder correlation.EventRecorder) *observationService {
+	if s != nil && s.correlator != nil {
+		s.correlator.WithEventRecorder(recorder)
+	}
+	return s
+}
+
 func (s *observationService) Ingest(ctx context.Context, items []observations.Observation) (int, error) {
 	if s == nil || s.store == nil {
 		return 0, errServiceUnavailable("observation")

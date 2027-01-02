@@ -76,6 +76,10 @@ func (r winrmRunner) Run(ctx context.Context, request RunRequest) ([]observation
 		}
 
 		observedAt := r.now().UTC()
+		effectivePort := scanResult.Port
+		if effectivePort <= 0 {
+			effectivePort = payload.EffectivePort()
+		}
 		normalized, err := protocolwinrm.NormalizeObservations(protocolwinrm.NormalizeContext{
 			SiteID:            request.SiteID,
 			JobID:             strings.TrimSpace(request.Job.ID),
@@ -85,7 +89,7 @@ func (r winrmRunner) Run(ctx context.Context, request RunRequest) ([]observation
 			Version:           request.Version,
 			TargetInput:       target.Input,
 			TargetIP:          target.IP,
-			Port:              payload.EffectivePort(),
+			Port:              effectivePort,
 			ObservedAt:        observedAt,
 			CredentialProfile: payload.CredentialReference(),
 		}, scanResult)

@@ -1,52 +1,307 @@
 {{define "content"}}
-<section>
-  <h2>Overview</h2>
-  <div class="summary">
-    <div class="panel"><div class="muted">Jobs</div><strong>{{.JobCount}}</strong></div>
-    <div class="panel"><div class="muted">Schedules</div><strong>{{.ScheduleCount}}</strong></div>
-    <div class="panel"><div class="muted">Assets</div><strong>{{.AssetCount}}</strong></div>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Network Overview</h1>
+    <p class="page-subtitle">Discover devices on your targets and track your business asset inventory.</p>
+  </div>
+  <div class="page-actions">
+    <a href="/api/v1/assets.csv" class="btn btn-secondary">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Export CSV
+    </a>
+    <a href="/assets" class="btn btn-primary">
+      View All Assets
+    </a>
+  </div>
+</div>
+
+<!-- Quick Target Discovery Hero -->
+<section class="discover-hero">
+  <div class="discover-hero-head">
+    <div>
+      <h2>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="20" height="20" style="color:var(--primary)">
+          <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><line x1="12" y1="12" x2="17" y2="7"/>
+        </svg>
+        Quick Target Discovery
+      </h2>
+      <p>Select a detected local subnet or enter any target (CIDR, IP range, or IP) to discover live devices immediately.</p>
+    </div>
+    <a href="/jobs" class="btn btn-ghost btn-sm">Full Discovery Console &rarr;</a>
   </div>
 
-  <div class="panel">
-    <h3>Recent Jobs</h3>
-    <table>
-      <thead><tr><th>ID</th><th>Site</th><th>Capability</th><th>Status</th><th>Updated</th></tr></thead>
-      <tbody>
-      {{range .RecentJobs}}
-        <tr><td><code>{{.ID}}</code></td><td>{{.SiteID}}</td><td>{{.Capability}}</td><td>{{.Status}}</td><td>{{formatTime .UpdatedAt}}</td></tr>
-      {{else}}
-        <tr><td colspan="5">No jobs available.</td></tr>
-      {{end}}
-      </tbody>
-    </table>
+  {{if .DetectedSubnets}}
+  <div class="subnet-chips">
+    <span class="subnet-chips-label">Detected local subnets:</span>
+    {{range .DetectedSubnets}}
+      <button type="button" class="subnet-chip" data-fill-cidr="{{.CIDR}}" data-target-input="#quick-discover-cidr" title="Interface {{.InterfaceName}} ({{.LocalIP}})">
+        <span class="mono">{{.CIDR}}</span>
+        <span class="chip-meta">{{.InterfaceName}} · {{.HostCount}} hosts</span>
+      </button>
+    {{end}}
   </div>
+  {{end}}
 
-  <div class="panel">
-    <h3>Upcoming Schedules</h3>
-    <table>
-      <thead><tr><th>Name</th><th>Site</th><th>Cron</th><th>Next Run</th><th>Enabled</th></tr></thead>
-      <tbody>
-      {{range .UpcomingSchedules}}
-        <tr><td>{{.Name}}</td><td>{{.SiteID}}</td><td><code>{{.CronExpression}}</code></td><td>{{formatTime .NextRunAt}}</td><td>{{if .Enabled}}yes{{else}}no{{end}}</td></tr>
-      {{else}}
-        <tr><td colspan="5">No schedules available.</td></tr>
-      {{end}}
-      </tbody>
-    </table>
-  </div>
+  <form method="post" action="/discover">
+    <input type="hidden" name="redirect" value="/">
+    <div class="form-row">
+      <div class="field" style="grid-column: span 2;">
+        <label for="quick-discover-cidr">Target (CIDR, Range, or IP)</label>
+        <input id="quick-discover-cidr" type="text" name="cidr" placeholder="e.g. 192.168.1.0/24, 192.168.1.10-50, or 192.168.1.50" value="{{if .DetectedSubnets}}{{(index .DetectedSubnets 0).CIDR}}{{end}}" required>
+      </div>
+      <div class="field">
+        <label for="quick-discover-proto">Discovery Method</label>
+        <select id="quick-discover-proto" name="capability" data-protocol-select>
+          <option value="auto" selected>Auto-Badger (Full Smart Discovery)</option>
+          <option value="icmp">Quick Ping (ICMP)</option>
+          <option value="arp">ARP &amp; Neighbor Table (+ DNS)</option>
+          <option value="fingerprint">TCP Port &amp; Service Fingerprint</option>
+          <option value="smb">SMB (Windows — Port 445)</option>
+          <option value="snmp">SNMP Inventory</option>
+          <option value="ssh">SSH (Linux / Network)</option>
+          <option value="winrm">WinRM (Windows)</option>
+          <option value="ad">Active Directory (LDAP Computers)</option>
+        </select>
+      </div>
+      <div class="field hidden" data-credential-wrap>
+        <label for="quick-discover-cred">Saved Credential</label>
+        <select id="quick-discover-cred" name="credential_profile_id" data-credential-select>
+          <option value="">— Select credential —</option>
+          {{range .Credentials}}
+            <option value="{{.ID}}" data-proto="{{.Protocol}}">{{.Name}} ({{upper .Protocol}})</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="field hidden" data-snmp-quick-wrap>
+        <label for="quick-snmp-community">Or SNMP v2c Community</label>
+        <input id="quick-snmp-community" type="text" name="snmp_community" placeholder="public">
+      </div>
+      <div class="field hidden" data-winrm-options>
+        <label for="quick-winrm-https">WinRM Transport</label>
+        <select id="quick-winrm-https" name="winrm_use_https">
+          <option value="true" selected>HTTPS (Port 5986)</option>
+          <option value="false">HTTP (Port 5985)</option>
+        </select>
+      </div>
+      <div class="field hidden" data-ad-options>
+        <label for="quick-ad-security">AD Security</label>
+        <select id="quick-ad-security" name="ad_security">
+          <option value="">Credential Default</option>
+          <option value="ldaps">LDAPS (Port 636)</option>
+          <option value="starttls">StartTLS (Port 389)</option>
+          <option value="none">LDAP Plain (Port 389)</option>
+        </select>
+      </div>
+      <div class="field hidden" data-ad-options>
+        <label for="quick-ad-basedn">Base DN (optional)</label>
+        <input id="quick-ad-basedn" type="text" name="ad_base_dn" placeholder="Auto-detect via RootDSE">
+      </div>
+      <div>
+        <button type="submit" class="btn btn-primary btn-block" style="height:37px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          Start Discovery
+        </button>
+      </div>
+    </div>
 
-  <div class="panel">
-    <h3>Recent Assets</h3>
-    <table>
-      <thead><tr><th>Asset</th><th>Site</th><th>Hostnames</th><th>IPs</th><th>Last Seen</th></tr></thead>
-      <tbody>
-      {{range .RecentAssets}}
-        <tr><td><a href="/assets/{{.Asset.ID}}"><code>{{.Asset.ID}}</code></a></td><td>{{.Asset.SiteID}}</td><td>{{join .Hostnames ", "}}</td><td>{{join .IPAddresses ", "}}</td><td>{{formatTime .Asset.LastSeen}}</td></tr>
-      {{else}}
-        <tr><td colspan="5">No assets available.</td></tr>
-      {{end}}
-      </tbody>
-    </table>
-  </div>
+    <details class="advanced-options">
+      <summary>More options (exclusions, save target)</summary>
+      <div class="form-row">
+        <div class="field">
+          <label for="quick-exclusions">Exclude IPs / CIDRs (optional)</label>
+          <input id="quick-exclusions" type="text" name="exclusions" placeholder="e.g. 192.168.1.1, 192.168.1.254">
+        </div>
+        <div class="field">
+          <label for="quick-range-name">Save Target Label (optional)</label>
+          <input id="quick-range-name" type="text" name="range_name" placeholder="e.g. Main Office LAN">
+        </div>
+        <div class="field" style="justify-content:center;">
+          <label class="checkbox-row">
+            <input type="checkbox" name="save_range" value="1">
+            Save this target for future scans
+          </label>
+        </div>
+        <div class="field hidden" data-winrm-options style="justify-content:center;">
+          <label class="checkbox-row">
+            <input type="checkbox" name="winrm_insecure_tls" value="1">
+            Skip WinRM TLS verification (self-signed)
+          </label>
+        </div>
+        <div class="field hidden" data-ad-options style="justify-content:center;">
+          <label class="checkbox-row">
+            <input type="checkbox" name="ad_include_disabled" value="1">
+            Include disabled AD computers
+          </label>
+        </div>
+        <div class="field hidden" data-ad-options style="justify-content:center;">
+          <input type="hidden" name="ad_resolve_dns_present" value="1">
+          <label class="checkbox-row">
+            <input type="checkbox" name="ad_resolve_dns" value="1" checked>
+            Resolve computer DNS IPs
+          </label>
+        </div>
+        <div class="field hidden" data-ad-options style="justify-content:center;">
+          <label class="checkbox-row">
+            <input type="checkbox" name="ad_insecure_tls" value="1">
+            Skip AD TLS verification (self-signed)
+          </label>
+        </div>
+      </div>
+    </details>
+  </form>
 </section>
+
+<!-- KPI Cards -->
+<section class="kpi-grid">
+  <a href="/assets" class="kpi-card kpi-card-link">
+    <div>
+      <div class="kpi-label">Discovered Assets</div>
+      <div class="kpi-value">{{.AssetCount}}</div>
+      <div class="kpi-meta">{{.VerifiedCount}} verified · {{.ProvisionalCount}} provisional</div>
+    </div>
+    <div class="kpi-icon kpi-icon-blue">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+      </svg>
+    </div>
+  </a>
+
+  <a href="/jobs" class="kpi-card kpi-card-link">
+    <div>
+      <div class="kpi-label">Discovery Jobs</div>
+      <div class="kpi-value">{{.JobCount}}</div>
+      <div class="kpi-meta">{{if gt .ActiveJobs 0}}{{.ActiveJobs}} currently active{{else}}All jobs idle{{end}}</div>
+    </div>
+    <div class="kpi-icon kpi-icon-sky">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+      </svg>
+    </div>
+  </a>
+
+  <a href="/schedules" class="kpi-card kpi-card-link">
+    <div>
+      <div class="kpi-label">Scheduled Scans</div>
+      <div class="kpi-value">{{.ScheduleCount}}</div>
+      <div class="kpi-meta kpi-meta-link">Manage schedules &rarr;</div>
+    </div>
+    <div class="kpi-icon kpi-icon-green">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+      </svg>
+    </div>
+  </a>
+
+  <a href="/settings?tab=subnets" class="kpi-card kpi-card-link">
+    <div>
+      <div class="kpi-label">Saved Targets</div>
+      <div class="kpi-value">{{.TargetRangeCount}}</div>
+      <div class="kpi-meta kpi-meta-link">Configure targets &amp; creds &rarr;</div>
+    </div>
+    <div class="kpi-icon kpi-icon-amber">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>
+      </svg>
+    </div>
+  </a>
+</section>
+
+<div class="grid-2">
+  <!-- Recent Assets -->
+  <section class="card mb-0">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Recently Seen Assets</h3>
+        <div class="card-subtitle">Latest devices correlated from network scans</div>
+      </div>
+      <a href="/assets" class="btn btn-secondary btn-sm">View all</a>
+    </div>
+    <div class="table-wrap">
+      {{if .RecentAssets}}
+      <table>
+        <thead>
+          <tr><th>Device</th><th>IP Addresses</th><th>Status</th><th>Last Seen</th></tr>
+        </thead>
+        <tbody>
+        {{range .RecentAssets}}
+          <tr>
+            <td>
+              <a href="/assets/{{.Asset.ID}}" class="asset-name">{{assetDisplayName .}}</a>
+              <span class="asset-sub mono">{{shortID .Asset.ID}}</span>
+            </td>
+            <td>
+              {{range .IPAddresses}}
+                <span class="ip-pill">{{.}}</span>
+              {{else}}
+                <span class="muted">—</span>
+              {{end}}
+            </td>
+            <td>
+              {{if .Asset.Provisional}}
+                <span class="badge badge-queued">Provisional</span>
+              {{else}}
+                <span class="badge badge-success">Verified</span>
+              {{end}}
+            </td>
+            <td title="{{formatTime .Asset.LastSeen}}" class="muted">{{relativeTime .Asset.LastSeen}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No assets discovered yet</h3>
+        <p>Run your first target discovery above to start building your hardware inventory automatically.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  <!-- Recent Jobs -->
+  <section class="card mb-0">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Recent Discovery Jobs</h3>
+        <div class="card-subtitle">Live status of ad-hoc and scheduled scans</div>
+      </div>
+      <a href="/jobs" class="btn btn-secondary btn-sm">View all</a>
+    </div>
+    <div class="table-wrap">
+      {{if .RecentJobs}}
+      <table>
+        <thead>
+          <tr><th>Target</th><th>Method</th><th>Status</th><th>Updated</th></tr>
+        </thead>
+        <tbody>
+        {{range .RecentJobs}}
+          <tr>
+            <td>
+              <a href="/jobs/{{.ID}}" class="asset-name mono">{{jobTargets .Payload}}</a>
+              <div class="asset-sub mono">{{shortID .ID}}</div>
+            </td>
+            <td><span class="badge badge-primary">{{protocolLabel .Capability}}</span></td>
+            <td>
+              <span class="badge {{statusClass .Status}}">
+                {{if isRunning .Status}}<span class="pulse-dot"></span>{{end}}
+                {{.Status}}
+              </span>
+            </td>
+            <td title="{{formatTime .UpdatedAt}}" class="muted">{{relativeTime .UpdatedAt}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No discovery jobs yet</h3>
+        <p>Click <strong>Start Discovery</strong> above to scan your local network.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
 {{end}}

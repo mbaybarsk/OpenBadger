@@ -9,6 +9,8 @@ import (
 
 type targetRangeStore interface {
 	CreateTargetRange(ctx context.Context, params targets.CreateRequest) (targets.Record, error)
+	ListTargetRanges(ctx context.Context, limit int) ([]targets.Record, error)
+	DeleteTargetRange(ctx context.Context, id string) error
 }
 
 type targetRangeService struct {
@@ -25,6 +27,22 @@ func (s *targetRangeService) Create(ctx context.Context, request targets.CreateR
 	}
 
 	return s.store.CreateTargetRange(ctx, request)
+}
+
+func (s *targetRangeService) List(ctx context.Context, limit int) ([]targets.Record, error) {
+	if s == nil || s.store == nil {
+		return nil, errServiceUnavailable("target range")
+	}
+
+	return s.store.ListTargetRanges(ctx, limit)
+}
+
+func (s *targetRangeService) Delete(ctx context.Context, id string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("target range")
+	}
+
+	return s.store.DeleteTargetRange(ctx, id)
 }
 
 func debugTargetRangesHandler(service *targetRangeService) http.HandlerFunc {

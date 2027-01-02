@@ -1,56 +1,785 @@
 {{define "content"}}
-<section class="stack">
-  <div class="panel">
-    <h2>Asset Detail</h2>
-    <dl>
-      <dt>ID</dt><dd><code>{{.Detail.Asset.ID}}</code></dd>
-      <dt>Site</dt><dd>{{.Detail.Asset.SiteID}}</dd>
-      <dt>Provisional</dt><dd>{{if .Detail.Asset.Provisional}}yes{{else}}no{{end}}</dd>
-      <dt>First Seen</dt><dd>{{formatTime .Detail.Asset.FirstSeen}}</dd>
-      <dt>Last Seen</dt><dd>{{formatTime .Detail.Asset.LastSeen}}</dd>
-    </dl>
+<div class="breadcrumb">
+  <a href="/assets">Assets</a>
+  <span>/</span>
+  <span>{{.DisplayName}}</span>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title" style="display:flex;align-items:center;gap:0.55rem;flex-wrap:wrap;">
+      {{.DisplayName}}
+      <span class="badge {{lifecycleBadgeClass .Detail.Asset.LifecycleStatus}}">{{lifecycleLabel .Detail.Asset.LifecycleStatus}}</span>
+      {{if .Detail.Asset.IsVirtual}}
+        <span class="badge badge-primary">Virtual{{if .Detail.Asset.Hypervisor}} · {{.Detail.Asset.Hypervisor}}{{end}}</span>
+      {{else if .Detail.Asset.FormFactor}}
+        <span class="badge badge-neutral">{{formFactorLabel .Detail.Asset.FormFactor}}</span>
+      {{else if .Detail.Asset.DeviceType}}
+        <span class="badge badge-neutral">{{deviceTypeLabel .Detail.Asset.DeviceType}}</span>
+      {{end}}
+      {{range .Detail.Asset.Tags}}
+        {{if or (eq (lower .) "critical") (eq (lower .) "high")}}
+          <span class="tag-pill {{tagPillClass .}}">{{.}}</span>
+        {{end}}
+      {{end}}
+      {{if .Detail.Asset.ArchivedAt}}
+        <span class="badge badge-neutral">Archived</span>
+      {{end}}
+    </h1>
+    <p class="page-subtitle">
+      {{if .Detail.Asset.Provisional}}
+        <span class="trust-dot trust-dot-provisional" style="margin-right:0.25rem;"></span>Provisional identity
+      {{else}}
+        <span class="trust-dot trust-dot-verified" style="margin-right:0.25rem;"></span>Verified identity
+      {{end}}
+      · Site <strong>{{.Detail.Asset.SiteID}}</strong>
+      · ID <code style="margin-right:0.25rem;">{{shortID .Detail.Asset.ID}}</code>
+      <button type="button" class="copy-btn" data-copy="{{.Detail.Asset.ID}}" title="Copy full Asset ID" aria-label="Copy Asset ID">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+    </p>
+  </div>
+  <div class="page-actions">
+    <a href="/api/v1/assets/{{.Detail.Asset.ID}}" class="btn btn-secondary" target="_blank" rel="noopener">View JSON</a>
+    <a href="/assets" class="btn btn-ghost">&larr; Back to Assets</a>
+  </div>
+</div>
+
+<!-- Top 4-Card Summary Strip -->
+<div class="asset-kpi-strip">
+  <div class="asset-kpi-card">
+    <div class="asset-kpi-label">Network</div>
+    <div class="asset-kpi-main mono">
+      {{if .PrimaryIP}}
+        {{.PrimaryIP}}
+        <button type="button" class="copy-btn" data-copy="{{.PrimaryIP}}" title="Copy IP">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      {{else}}—{{end}}
+    </div>
+    <div class="asset-kpi-sub mono">
+      {{if .PrimaryMAC}}
+        <button type="button" class="mac-lookup-btn" data-mac-lookup="{{.PrimaryMAC}}" data-asset-id="{{.Detail.Asset.ID}}" title="Click to look up MAC vendor online">{{.PrimaryMAC}}</button>
+      {{else}}No MAC recorded{{end}}
+    </div>
   </div>
 
-  <div class="panel">
-    <h3>Identifiers</h3>
-    <table>
-      <thead><tr><th>Kind</th><th>Value</th><th>First Seen</th><th>Last Seen</th></tr></thead>
-      <tbody>
-      {{range .Detail.Identifiers}}
-        <tr><td>{{.Kind}}</td><td><code>{{.Value}}</code></td><td>{{formatTime .FirstSeen}}</td><td>{{formatTime .LastSeen}}</td></tr>
+  <div class="asset-kpi-card">
+    <div class="asset-kpi-label">System &amp; OS</div>
+    <div class="asset-kpi-main">
+      {{if .Detail.Asset.OSName}}
+        {{assetOSLabel .Detail.Asset.OSName .Detail.Asset.OSVersion}}
+      {{else if or .Detail.Asset.Vendor .Detail.Asset.Model}}
+        {{.Detail.Asset.Vendor}}{{if and .Detail.Asset.Vendor .Detail.Asset.Model}} {{end}}{{.Detail.Asset.Model}}
+      {{else}}Unknown OS{{end}}
+    </div>
+    <div class="asset-kpi-sub">
+      {{if or .Detail.Asset.Vendor .Detail.Asset.Model}}
+        {{.Detail.Asset.Vendor}}{{if and .Detail.Asset.Vendor .Detail.Asset.Model}} · {{end}}{{.Detail.Asset.Model}}
+      {{else if .Detail.Asset.Domain}}
+        Domain: {{.Detail.Asset.Domain}}
       {{else}}
-        <tr><td colspan="4">No identifiers available.</td></tr>
+        Run SSH / WinRM / SNMP for OS details
       {{end}}
-      </tbody>
-    </table>
+    </div>
   </div>
 
-  <div class="panel">
-    <h3>Addresses</h3>
-    <table>
-      <thead><tr><th>Type</th><th>Value</th><th>First Seen</th><th>Last Seen</th></tr></thead>
-      <tbody>
-      {{range .Detail.Addresses}}
-        <tr><td>{{.Type}}</td><td><code>{{.Value}}</code></td><td>{{formatTime .FirstSeen}}</td><td>{{formatTime .LastSeen}}</td></tr>
+  <div class="asset-kpi-card">
+    <div class="asset-kpi-label">Compute &amp; Storage</div>
+    <div class="asset-kpi-main">
+      {{if or (gt .Detail.Asset.CPUCores 0) (gt .Detail.Asset.RAMTotalGB 0.0)}}
+        {{if gt .Detail.Asset.CPUCores 0}}{{.Detail.Asset.CPUCores}} Cores{{end}}{{if and (gt .Detail.Asset.CPUCores 0) (gt .Detail.Asset.RAMTotalGB 0.0)}} · {{end}}{{if gt .Detail.Asset.RAMTotalGB 0.0}}{{formatGB .Detail.Asset.RAMTotalGB}} RAM{{end}}
+      {{else if gt .Detail.Asset.DiskTotalGB 0.0}}
+        {{formatGB .Detail.Asset.DiskTotalGB}} Storage
       {{else}}
-        <tr><td colspan="4">No addresses available.</td></tr>
+        —
       {{end}}
-      </tbody>
-    </table>
+    </div>
+    <div class="asset-kpi-sub">
+      {{if gt .Detail.Asset.DiskTotalGB 0.0}}
+        {{formatGB .Detail.Asset.DiskTotalGB}} disk{{if gt .Detail.Asset.DiskUsedPct 0.0}} ({{formatPct .Detail.Asset.DiskUsedPct}} used){{end}}
+      {{else if .Detail.Asset.Architecture}}
+        Arch: {{.Detail.Asset.Architecture}}
+      {{else}}
+        No hardware inventory yet
+      {{end}}
+    </div>
   </div>
 
-  <div class="panel">
-    <h3>Sightings</h3>
-    <table>
-      <thead><tr><th>ID</th><th>Type</th><th>Observed At</th><th>Source</th></tr></thead>
-      <tbody>
-      {{range .Detail.Sightings}}
-        <tr><td><code>{{.SightingID}}</code></td><td>{{.ObservationType}}</td><td>{{formatTime .ObservedAt}}</td><td>{{.SourceProtocol}}</td></tr>
-      {{else}}
-        <tr><td colspan="4">No sightings available.</td></tr>
-      {{end}}
-      </tbody>
-    </table>
+  <div class="asset-kpi-card">
+    <div class="asset-kpi-label">Activity &amp; Posture</div>
+    <div class="asset-kpi-main" title="{{formatTime .Detail.Asset.LastSeen}}">
+      Seen {{relativeTime .Detail.Asset.LastSeen}}
+    </div>
+    <div class="asset-kpi-sub">
+      {{len .Detail.Sightings}} {{if eq (len .Detail.Sightings) 1}}sighting{{else}}sightings{{end}}
+      {{if .Detail.Asset.EncryptionStatus}} · {{encryptionLabel .Detail.Asset.EncryptionStatus}}{{end}}
+      {{if .Detail.Asset.Owner}} · Owner: {{.Detail.Asset.Owner}}{{end}}
+    </div>
   </div>
-</section>
+</div>
+
+<!-- Tab Navigation -->
+<div class="tabs" role="tablist">
+  <button type="button" class="tab-btn active" data-tab-btn="overview">Overview &amp; Hardware</button>
+  <button type="button" class="tab-btn" data-tab-btn="network">Network &amp; Identity ({{len .Detail.Addresses}})</button>
+  <button type="button" class="tab-btn" data-tab-btn="governance">Governance &amp; Actions</button>
+  <button type="button" class="tab-btn" data-tab-btn="activity">Activity &amp; Sightings ({{len .Detail.Sightings}})</button>
+</div>
+
+<!-- TAB 1: Overview & Hardware -->
+<div class="tab-panel active" data-tab-panel="overview">
+  <div class="asset-overview-grid">
+    <!-- Left Main Column -->
+    <div class="asset-col-stack">
+      <!-- Hardware & System Specs -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">System &amp; Hardware Specifications</h3>
+            <div class="card-subtitle">Normalized hardware profile, platform, and operating system facts</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="spec-list">
+            <div class="spec-row">
+              <div class="spec-key">Platform / Form Factor</div>
+              <div class="spec-val">
+                {{if .Detail.Asset.IsVirtual}}
+                  Virtual Machine{{if .Detail.Asset.Hypervisor}} ({{.Detail.Asset.Hypervisor}}){{end}}
+                {{else if .Detail.Asset.FormFactor}}
+                  Physical · {{formFactorLabel .Detail.Asset.FormFactor}}
+                {{else if .Detail.Asset.DeviceType}}
+                  {{deviceTypeLabel .Detail.Asset.DeviceType}}
+                {{else}}—{{end}}
+              </div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Vendor / Model</div>
+              <div class="spec-val">
+                {{if or .Detail.Asset.Vendor .Detail.Asset.Model}}
+                  <strong>{{if .Detail.Asset.Vendor}}{{.Detail.Asset.Vendor}}{{else}}Unknown{{end}}</strong>{{if .Detail.Asset.Model}} · {{.Detail.Asset.Model}}{{end}}
+                {{else}}—{{end}}
+              </div>
+            </div>
+            <div class="spec-row">
+              <div class="spec-key">Operating System</div>
+              <div class="spec-val">
+                {{if .Detail.Asset.OSName}}{{assetOSLabel .Detail.Asset.OSName .Detail.Asset.OSVersion}}{{else}}—{{end}}
+                {{if or .Detail.Asset.KernelVersion .Detail.Asset.Architecture}}
+                  <div class="muted mono" style="font-size:0.78rem;margin-top:0.15rem;">
+                    {{.Detail.Asset.KernelVersion}}{{if and .Detail.Asset.KernelVersion .Detail.Asset.Architecture}} · {{end}}{{.Detail.Asset.Architecture}}
+                  </div>
+                {{end}}
+              </div>
+            </div>
+            {{if .Detail.Asset.Domain}}
+            <div class="spec-row">
+              <div class="spec-key">Domain / Workgroup</div>
+              <div class="spec-val mono">{{.Detail.Asset.Domain}}</div>
+            </div>
+            {{end}}
+            {{if or .Detail.Asset.CPUModel (gt .Detail.Asset.CPUCores 0)}}
+            <div class="spec-row">
+              <div class="spec-key">Processor (CPU)</div>
+              <div class="spec-val">
+                {{if .Detail.Asset.CPUModel}}{{.Detail.Asset.CPUModel}}{{end}}
+                {{if gt .Detail.Asset.CPUCores 0}}
+                  <div class="muted mono" style="font-size:0.78rem;margin-top:0.15rem;">
+                    {{if gt .Detail.Asset.CPUSockets 1}}{{.Detail.Asset.CPUSockets}} sockets · {{end}}{{.Detail.Asset.CPUCores}} physical cores{{if gt .Detail.Asset.CPUThreads 0}} · {{.Detail.Asset.CPUThreads}} threads{{end}}
+                  </div>
+                {{end}}
+              </div>
+            </div>
+            {{end}}
+            {{if gt .Detail.Asset.RAMTotalGB 0.0}}
+            <div class="spec-row">
+              <div class="spec-key">Memory (RAM)</div>
+              <div class="spec-val">
+                <strong>{{formatGB .Detail.Asset.RAMTotalGB}}</strong>
+                {{if gt .Detail.Asset.RAMSlotsTotal 0}}
+                  <span class="muted" style="font-size:0.82rem;"> · {{.Detail.Asset.RAMSlotsUsed}} of {{.Detail.Asset.RAMSlotsTotal}} DIMM slots populated</span>
+                {{else if gt .Detail.Asset.RAMSlotsUsed 0}}
+                  <span class="muted" style="font-size:0.82rem;"> · {{.Detail.Asset.RAMSlotsUsed}} DIMMs installed</span>
+                {{end}}
+              </div>
+            </div>
+            {{end}}
+            {{if or .Detail.Asset.BIOSVersion .Detail.Asset.BIOSReleaseDate}}
+            <div class="spec-row">
+              <div class="spec-key">BIOS / Firmware</div>
+              <div class="spec-val mono">
+                {{if .Detail.Asset.BIOSVersion}}{{.Detail.Asset.BIOSVersion}}{{else}}—{{end}}
+                {{if .Detail.Asset.BIOSReleaseDate}}<span class="muted"> · Released {{.Detail.Asset.BIOSReleaseDate}}</span>{{end}}
+              </div>
+            </div>
+            {{end}}
+            {{if .Detail.Asset.HardwareDetails.GPUs}}
+            <div class="spec-row">
+              <div class="spec-key">Graphics (GPU)</div>
+              <div class="spec-val">{{join .Detail.Asset.HardwareDetails.GPUs ", "}}</div>
+            </div>
+            {{end}}
+            {{if and .Detail.Asset.HardwareDetails.Battery .Detail.Asset.HardwareDetails.Battery.Present}}
+            <div class="spec-row">
+              <div class="spec-key">Battery</div>
+              <div class="spec-val">
+                Present{{if gt .Detail.Asset.HardwareDetails.Battery.HealthPct 0}} · <span class="badge {{if lt .Detail.Asset.HardwareDetails.Battery.HealthPct 60}}badge-danger{{else if lt .Detail.Asset.HardwareDetails.Battery.HealthPct 80}}badge-warning{{else}}badge-success{{end}}">{{.Detail.Asset.HardwareDetails.Battery.HealthPct}}% health</span>{{end}}
+              </div>
+            </div>
+            {{end}}
+            {{if .Detail.Asset.LastLoggedOnUser}}
+            <div class="spec-row">
+              <div class="spec-key">Last Logged-On User</div>
+              <div class="spec-val mono">{{.Detail.Asset.LastLoggedOnUser}}</div>
+            </div>
+            {{end}}
+            {{if .Detail.Asset.LastBootAt}}
+            <div class="spec-row">
+              <div class="spec-key">Last Boot / Uptime</div>
+              <div class="spec-val" title="{{formatTimePtr .Detail.Asset.LastBootAt}}">{{relativeTimePtr .Detail.Asset.LastBootAt}} <span class="muted mono" style="font-size:0.78rem;">({{formatTimePtr .Detail.Asset.LastBootAt}})</span></div>
+            </div>
+            {{end}}
+            {{if .Detail.Asset.SysDescr}}
+            <div class="spec-row">
+              <div class="spec-key">System Description</div>
+              <div class="spec-val muted" style="font-size:0.84rem;">{{.Detail.Asset.SysDescr}}</div>
+            </div>
+            {{end}}
+          </div>
+        </div>
+      </section>
+
+      <!-- Storage Inventory -->
+      {{if or .Detail.Asset.HardwareDetails.Volumes .Detail.Asset.HardwareDetails.PhysicalDisks}}
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Storage Inventory</h3>
+            <div class="card-subtitle">
+              {{if gt .Detail.Asset.DiskTotalGB 0.0}}Total logical capacity: <strong>{{formatGB .Detail.Asset.DiskTotalGB}}</strong>{{if gt .Detail.Asset.DiskUsedPct 0.0}} ({{formatPct .Detail.Asset.DiskUsedPct}} used){{end}}{{else}}Observed disks and mounted filesystems{{end}}
+            </div>
+          </div>
+        </div>
+
+        {{if .Detail.Asset.HardwareDetails.Volumes}}
+        <div class="storage-subhead">Logical Volumes &amp; Mounts</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Volume</th><th>Filesystem</th><th>Capacity</th><th>Free</th><th>Utilization</th></tr></thead>
+            <tbody>
+            {{range .Detail.Asset.HardwareDetails.Volumes}}
+              <tr>
+                <td class="mono"><strong>{{.MountPoint}}</strong></td>
+                <td class="muted mono">{{if .Filesystem}}{{.Filesystem}}{{else}}—{{end}}</td>
+                <td class="mono">{{formatGB .TotalGB}}</td>
+                <td class="mono">{{formatGB .FreeGB}}</td>
+                <td class="usage-cell">
+                  <div class="usage-bar-track">
+                    <div class="usage-bar-fill{{if ge .UsedPct 90.0}} usage-danger{{else if ge .UsedPct 80.0}} usage-warn{{end}}" style="width:{{formatPct .UsedPct}};"></div>
+                  </div>
+                  <span class="muted mono" style="font-size:0.76rem;">{{formatPct .UsedPct}} used</span>
+                </td>
+              </tr>
+            {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{end}}
+
+        {{if .Detail.Asset.HardwareDetails.PhysicalDisks}}
+        <div class="storage-subhead">Physical Disks</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Model</th><th>Media</th><th>Size</th><th>Bus</th><th>Health</th></tr></thead>
+            <tbody>
+            {{range .Detail.Asset.HardwareDetails.PhysicalDisks}}
+              <tr>
+                <td><strong>{{if .Model}}{{.Model}}{{else}}Disk{{end}}</strong></td>
+                <td><span class="badge badge-neutral">{{if .MediaType}}{{.MediaType}}{{else}}Unknown{{end}}</span></td>
+                <td class="mono">{{formatGB .SizeGB}}</td>
+                <td class="muted mono">{{if .BusType}}{{.BusType}}{{else}}—{{end}}</td>
+                <td><span class="badge {{diskHealthBadgeClass .HealthStatus}}">{{if .HealthStatus}}{{.HealthStatus}}{{else}}Unknown{{end}}</span></td>
+              </tr>
+            {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{end}}
+      </section>
+      {{end}}
+    </div>
+
+    <!-- Right Sidebar Column -->
+    <div class="asset-col-stack">
+      <!-- Security & OS Readiness -->
+      {{if or .Detail.Asset.EncryptionStatus .Detail.Asset.TPMVersion .Detail.Asset.SecureBoot .Detail.Asset.BootMode}}
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Security &amp; OS Readiness</h3>
+            <div class="card-subtitle">Encryption, TPM, and firmware posture</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="readiness-list">
+            <div class="readiness-row">
+              <span class="readiness-label">Disk Encryption</span>
+              {{if .Detail.Asset.EncryptionStatus}}
+                <span class="badge {{encryptionBadgeClass .Detail.Asset.EncryptionStatus}}">{{encryptionLabel .Detail.Asset.EncryptionStatus}}</span>
+              {{else}}
+                <span class="badge badge-neutral">Unknown</span>
+              {{end}}
+            </div>
+            <div class="readiness-row">
+              <span class="readiness-label">TPM Module</span>
+              {{if .Detail.Asset.TPMVersion}}
+                <span class="badge {{if eq .Detail.Asset.TPMVersion "none"}}badge-warning{{else}}badge-success{{end}}">{{if eq .Detail.Asset.TPMVersion "none"}}Not Present{{else}}TPM {{.Detail.Asset.TPMVersion}}{{end}}</span>
+              {{else}}
+                <span class="badge badge-neutral">Unknown</span>
+              {{end}}
+            </div>
+            <div class="readiness-row">
+              <span class="readiness-label">Secure Boot</span>
+              {{if .Detail.Asset.SecureBoot}}
+                <span class="badge {{if eq .Detail.Asset.SecureBoot "enabled"}}badge-success{{else}}badge-warning{{end}}">{{upper .Detail.Asset.SecureBoot}}</span>
+              {{else}}
+                <span class="badge badge-neutral">Unknown</span>
+              {{end}}
+            </div>
+            <div class="readiness-row">
+              <span class="readiness-label">Boot Mode</span>
+              {{if .Detail.Asset.BootMode}}
+                <span class="badge {{if eq .Detail.Asset.BootMode "UEFI"}}badge-success{{else}}badge-neutral{{end}}">{{.Detail.Asset.BootMode}}</span>
+              {{else}}
+                <span class="badge badge-neutral">Unknown</span>
+              {{end}}
+            </div>
+          </div>
+        </div>
+      </section>
+      {{end}}
+
+      {{if .PrimaryIP}}
+      <!-- Compact Rescan Card -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Rescan This Device</h3>
+            <div class="card-subtitle">Target <code class="mono">{{.PrimaryIP}}/32</code></div>
+          </div>
+        </div>
+        <div class="card-body">
+          <form method="post" action="/discover">
+            <input type="hidden" name="cidr" value="{{.PrimaryIP}}/32">
+            <input type="hidden" name="site_id" value="{{.Detail.Asset.SiteID}}">
+            <input type="hidden" name="redirect" value="/assets/{{.Detail.Asset.ID}}">
+            <div style="display:flex;flex-direction:column;gap:0.75rem;">
+              <div class="field">
+                <label for="rescan-proto">Protocol</label>
+                <select id="rescan-proto" name="capability" data-protocol-select>
+                  <option value="auto">Auto-Badger (Full Smart Rescan)</option>
+                  <option value="winrm">WinRM (Windows Hardware)</option>
+                  <option value="ssh">SSH (Linux / Unix Hardware)</option>
+                  <option value="snmp">SNMP (Network / Printers)</option>
+                  <option value="smb">SMB (Windows — Port 445)</option>
+                  <option value="fingerprint">TCP Port &amp; Service Fingerprint</option>
+                  <option value="arp">ARP &amp; Neighbor Table</option>
+                  <option value="icmp">ICMP Ping</option>
+                </select>
+              </div>
+              <div class="field hidden" data-credential-wrap>
+                <label for="rescan-cred">Credential Profile</label>
+                <select id="rescan-cred" name="credential_profile_id" data-credential-select>
+                  <option value="">— Select credential —</option>
+                  {{range .Credentials}}
+                    <option value="{{.ID}}" data-proto="{{.Protocol}}">{{.Name}} ({{upper .Protocol}})</option>
+                  {{end}}
+                </select>
+              </div>
+              <div class="field hidden" data-snmp-quick-wrap>
+                <label for="rescan-snmp-comm">Or SNMPv2c Community</label>
+                <input id="rescan-snmp-comm" type="password" name="snmp_community" placeholder="public">
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">Rescan Now</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      {{end}}
+
+      <!-- Quick Ownership & Timeline Summary -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Tracking &amp; Ownership</h3>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="readiness-list">
+            <div class="readiness-row">
+              <span class="readiness-label">Owner</span>
+              <span>{{if .Detail.Asset.Owner}}<strong>{{.Detail.Asset.Owner}}</strong>{{else}}<span class="muted">Unassigned</span>{{end}}</span>
+            </div>
+            {{if .Detail.Asset.Department}}
+            <div class="readiness-row">
+              <span class="readiness-label">Department</span>
+              <span>{{.Detail.Asset.Department}}</span>
+            </div>
+            {{end}}
+            {{if .Detail.Asset.Location}}
+            <div class="readiness-row">
+              <span class="readiness-label">Location</span>
+              <span>{{.Detail.Asset.Location}}</span>
+            </div>
+            {{end}}
+            <div class="readiness-row">
+              <span class="readiness-label">First Seen</span>
+              <span class="muted" title="{{formatTime .Detail.Asset.FirstSeen}}">{{relativeTime .Detail.Asset.FirstSeen}}</span>
+            </div>
+            <div class="readiness-row">
+              <span class="readiness-label">Last Seen</span>
+              <span title="{{formatTime .Detail.Asset.LastSeen}}">{{relativeTime .Detail.Asset.LastSeen}}</span>
+            </div>
+          </div>
+          {{if .Detail.Asset.Tags}}
+          <div class="tag-list" style="margin-top:0.8rem;padding-top:0.75rem;border-top:1px solid var(--border);">
+            {{range .Detail.Asset.Tags}}
+              <span class="tag-pill {{tagPillClass .}}">{{.}}</span>
+            {{end}}
+          </div>
+          {{end}}
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 2: Network & Identity -->
+<div class="tab-panel" data-tab-panel="network">
+  {{if .Detail.Asset.HardwareDetails.NetworkAdapters}}
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Network Adapters</h3>
+        <div class="card-subtitle">Physical and virtual interfaces reported by the host OS</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Adapter</th><th>Type</th><th>Link Speed</th><th>MAC Address</th><th>Status</th></tr></thead>
+        <tbody>
+        {{range .Detail.Asset.HardwareDetails.NetworkAdapters}}
+          <tr>
+            <td><strong>{{.Name}}</strong>{{if not .IsPhysical}} <span class="badge badge-neutral" style="font-size:0.7rem;">Virtual</span>{{end}}</td>
+            <td><span class="badge badge-neutral">{{upper .Type}}</span></td>
+            <td class="mono">{{formatSpeedMbps .SpeedMbps}}</td>
+            <td class="mono">{{if .MAC}}{{.MAC}}{{else}}—{{end}}</td>
+            <td class="muted">{{if .Status}}{{.Status}}{{else}}—{{end}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{end}}
+
+  <div class="grid-2">
+    <!-- Network Addresses -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Observed Addresses</h3>
+          <div class="card-subtitle">IP and MAC addresses correlated to this device</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        {{if .Detail.Addresses}}
+        <table>
+          <thead><tr><th>Type</th><th>Address</th><th>Last Seen</th></tr></thead>
+          <tbody>
+          {{range .Detail.Addresses}}
+            <tr>
+              <td><span class="badge badge-neutral">{{upper .Type}}</span></td>
+              <td>
+                <span class="ip-pill">
+                  {{if eq .Type "mac"}}
+                    <button type="button" class="mac-lookup-btn" data-mac-lookup="{{.Value}}" data-asset-id="{{$.Detail.Asset.ID}}" title="Click to look up MAC vendor online">{{.Value}}</button>
+                  {{else}}
+                    {{.Value}}
+                  {{end}}
+                  <button type="button" class="copy-btn" data-copy="{{.Value}}" title="Copy">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </span>
+              </td>
+              <td class="muted" title="{{formatTime .LastSeen}}">{{relativeTime .LastSeen}}</td>
+            </tr>
+          {{end}}
+          </tbody>
+        </table>
+        {{else}}
+        <div class="empty-state" style="padding:1.75rem;">No network addresses recorded.</div>
+        {{end}}
+      </div>
+    </section>
+
+    <!-- Hardware & System Identifiers -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Hardware &amp; System Identifiers</h3>
+          <div class="card-subtitle">Hostnames, serial numbers, UUIDs, and SSH host keys</div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        {{if .Detail.Identifiers}}
+        <table>
+          <thead><tr><th>Identifier</th><th>Value</th><th>Last Seen</th></tr></thead>
+          <tbody>
+          {{range .Detail.Identifiers}}
+            <tr>
+              <td><strong>{{identifierLabel .Kind}}</strong></td>
+              <td>
+                <code>{{.Value}}</code>
+                <button type="button" class="copy-btn" data-copy="{{.Value}}" title="Copy">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+              </td>
+              <td class="muted" title="{{formatTime .LastSeen}}">{{relativeTime .LastSeen}}</td>
+            </tr>
+          {{end}}
+          </tbody>
+        </table>
+        {{else}}
+        <div class="empty-state" style="padding:1.75rem;">No identifiers recorded yet. Run an SNMP, SSH, or WinRM scan for deeper hardware inventory.</div>
+        {{end}}
+      </div>
+    </section>
+  </div>
+
+  {{if .SwitchPorts}}
+  <!-- Switch-Port Connectivity -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Switch-Port Connectivity</h3>
+        <div class="card-subtitle">Physical port and neighbor links discovered via SNMP</div>
+      </div>
+      <a href="/topology?site_id={{.Detail.Asset.SiteID}}" class="btn btn-secondary btn-sm">View Topology Map</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Switch</th><th>Port</th><th>VLAN</th><th>Peer Device</th><th>Protocol</th><th>Observed</th></tr></thead>
+        <tbody>
+        {{range .SwitchPorts}}
+          <tr>
+            <td>
+              {{if .SwitchAssetID}}<a href="/assets/{{.SwitchAssetID}}"><strong>{{.SwitchName}}</strong></a>{{else}}<strong>{{.SwitchName}}</strong>{{end}}
+            </td>
+            <td class="mono"><strong>{{.PortName}}</strong></td>
+            <td class="mono">{{if gt .VLAN 0}}VLAN {{.VLAN}}{{else}}—{{end}}</td>
+            <td>
+              {{if .DeviceAssetID}}<a href="/assets/{{.DeviceAssetID}}">{{.DeviceName}}</a>{{else}}{{.DeviceName}}{{end}}
+            </td>
+            <td><span class="badge {{if or (eq .Protocol "lldp") (eq .Protocol "cdp")}}badge-primary{{else}}badge-neutral{{end}}">{{upper .Protocol}}</span></td>
+            <td class="muted" title="{{formatTime .ObservedAt}}">{{relativeTime .ObservedAt}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{end}}
+</div>
+
+<!-- TAB 3: Governance & Actions -->
+<div class="tab-panel" data-tab-panel="governance">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Governance, Ownership &amp; Tags</h3>
+        <div class="card-subtitle">Track lifecycle approval, business criticality, owner, location, and audit notes</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/assets/metadata">
+        <input type="hidden" name="asset_id" value="{{.Detail.Asset.ID}}">
+        <input type="hidden" name="redirect" value="/assets/{{.Detail.Asset.ID}}">
+        <div class="form-grid">
+          <div class="field">
+            <label for="meta-lifecycle">Lifecycle Status</label>
+            <select id="meta-lifecycle" name="lifecycle_status">
+              <option value="unreviewed" {{if eq .Detail.Asset.LifecycleStatus "unreviewed"}}selected{{end}}>Unreviewed / Unknown</option>
+              <option value="authorized" {{if eq .Detail.Asset.LifecycleStatus "authorized"}}selected{{end}}>Authorized</option>
+              <option value="managed" {{if eq .Detail.Asset.LifecycleStatus "managed"}}selected{{end}}>Managed</option>
+              <option value="retired" {{if eq .Detail.Asset.LifecycleStatus "retired"}}selected{{end}}>Retired / Decommissioned</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="meta-owner">Owner</label>
+            <input id="meta-owner" type="text" name="owner" value="{{.Detail.Asset.Owner}}" placeholder="e.g. Jane Doe or IT Ops">
+          </div>
+          <div class="field">
+            <label for="meta-dept">Department</label>
+            <input id="meta-dept" type="text" name="department" value="{{.Detail.Asset.Department}}" placeholder="e.g. Finance, Engineering">
+          </div>
+          <div class="field">
+            <label for="meta-location">Physical Location</label>
+            <input id="meta-location" type="text" name="location" value="{{.Detail.Asset.Location}}" placeholder="e.g. HQ Rack 2, Floor 3">
+          </div>
+        </div>
+        <div class="field mt-2">
+          <label for="detail-tag-input">Tags (changes save immediately — tag <code>critical</code> or <code>high</code> for offline alerts)</label>
+          <input type="hidden" id="meta-tags" name="tags" value="{{joinPlain .Detail.Asset.Tags ", "}}">
+          <div class="tag-editor-box" id="detail-tag-editor" data-asset-id="{{.Detail.Asset.ID}}">
+            <div class="tag-list" id="detail-active-tags">
+              {{range .Detail.Asset.Tags}}
+                <span class="tag-pill {{tagPillClass .}}">{{.}}<button type="button" class="tag-remove-btn" data-detail-remove-tag="{{.}}" title="Remove {{.}}" aria-label="Remove {{.}}">&times;</button></span>
+              {{end}}
+            </div>
+            <div class="tag-editor-input-row">
+              <input id="detail-tag-input" type="text" placeholder="Type a new tag and press Enter..." autocomplete="off">
+              <button type="button" id="detail-tag-add-btn" class="btn btn-secondary btn-sm">Add Tag</button>
+            </div>
+          </div>
+          <div class="preset-tags-row" style="margin-top:0.5rem;">
+            <span class="muted" style="font-size:0.78rem;">Toggle existing / preset:</span>
+            {{range .PresetTags}}
+              <button type="button" class="tag-chip-btn {{tagPillClass .}}{{if hasTag $.Detail.Asset.Tags .}} active{{end}}" data-detail-toggle-tag="{{.}}">{{.}}</button>
+            {{end}}
+          </div>
+        </div>
+        <div class="field mt-2">
+          <label for="meta-notes">Notes</label>
+          <textarea id="meta-notes" name="notes" rows="2" placeholder="Audit context, warranty info, maintenance windows...">{{.Detail.Asset.Notes}}</textarea>
+        </div>
+        <div class="mt-2" style="display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-primary">Save Governance Metadata</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Asset Maintenance: Merge / Archive / Delete -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Lifecycle &amp; Deduplication Actions</h3>
+        <div class="card-subtitle">Merge a duplicate record into this asset, archive as retired, or permanently delete</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;justify-content:space-between;">
+        {{if .OtherAssets}}
+        <form method="post" action="/assets/merge" style="display:flex;gap:0.5rem;align-items:flex-end;flex-wrap:wrap;flex:1;min-width:260px;" onsubmit="return confirm('Merge the selected duplicate asset into this asset? Its identifiers, addresses, and sightings will be combined here.');">
+          <input type="hidden" name="target_asset_id" value="{{.Detail.Asset.ID}}">
+          <div class="field" style="flex:1;min-width:220px;">
+            <label for="merge-source-select">Merge Duplicate Asset Into This Record</label>
+            <select id="merge-source-select" name="source_asset_id" required>
+              <option value="">— Select duplicate asset —</option>
+              {{range .OtherAssets}}
+                <option value="{{.Asset.ID}}">{{assetDisplayName .}} ({{shortID .Asset.ID}}){{if .IPAddresses}} · {{index .IPAddresses 0}}{{end}}</option>
+              {{end}}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-secondary" style="height:37px;">Merge Into This Asset</button>
+        </form>
+        {{end}}
+
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+          {{if .Detail.Asset.ArchivedAt}}
+            <form method="post" action="/assets/unarchive" class="inline-form">
+              <input type="hidden" name="asset_id" value="{{.Detail.Asset.ID}}">
+              <button type="submit" class="btn btn-secondary">Restore from Archive</button>
+            </form>
+          {{else}}
+            <form method="post" action="/assets/archive" class="inline-form" onsubmit="return confirm('Archive this asset and mark it as Retired?');">
+              <input type="hidden" name="asset_id" value="{{.Detail.Asset.ID}}">
+              <button type="submit" class="btn btn-secondary">Archive / Retire</button>
+            </form>
+          {{end}}
+          <form method="post" action="/assets/delete" class="inline-form" onsubmit="return confirm('Permanently delete this asset and all its sightings? This cannot be undone.');">
+            <input type="hidden" name="asset_id" value="{{.Detail.Asset.ID}}">
+            <button type="submit" class="btn btn-danger-ghost">Delete Permanently</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- TAB 4: Activity & Sightings -->
+<div class="tab-panel" data-tab-panel="activity">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Change &amp; Alert Events</h3>
+        <div class="card-subtitle">Automated change detection history for this asset</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      {{if .Detail.Events}}
+      <table>
+        <thead><tr><th>Severity</th><th>Event</th><th>Details</th><th>Detected</th><th>Status</th></tr></thead>
+        <tbody>
+        {{range .Detail.Events}}
+          <tr>
+            <td><span class="badge {{severityBadgeClass .Severity}}">{{upper .Severity}}</span></td>
+            <td><strong>{{eventTypeLabel .EventType}}</strong></td>
+            <td>
+              <div>{{.Title}}</div>
+              {{if .Summary}}<div class="muted" style="font-size:0.82rem;">{{.Summary}}</div>{{end}}
+            </td>
+            <td class="muted" title="{{formatTime .CreatedAt}}">{{relativeTime .CreatedAt}}</td>
+            <td>
+              {{if .Acknowledged}}
+                <span class="badge badge-neutral">Acknowledged</span>
+              {{else}}
+                <form method="post" action="/events/acknowledge" class="inline-form">
+                  <input type="hidden" name="event_id" value="{{.ID}}">
+                  <input type="hidden" name="redirect" value="/assets/{{$.Detail.Asset.ID}}">
+                  <button type="submit" class="btn btn-secondary btn-sm">Acknowledge</button>
+                </form>
+              {{end}}
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state" style="padding:1.5rem;">No change events recorded for this asset yet.</div>
+      {{end}}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Discovery Sightings</h3>
+        <div class="card-subtitle">Audit log of protocol observations correlated to this asset</div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      {{if .Detail.Sightings}}
+      <table>
+        <thead><tr><th>Protocol</th><th>Observation Type</th><th>Confidence</th><th>Observed At</th><th>Sighting ID</th></tr></thead>
+        <tbody>
+        {{range .Detail.Sightings}}
+          <tr>
+            <td><span class="badge badge-primary">{{protocolLabel .SourceProtocol}}</span></td>
+            <td><code>{{.ObservationType}}</code></td>
+            <td>{{confidencePct .Confidence}}</td>
+            <td title="{{formatTime .ObservedAt}}">{{formatTime .ObservedAt}}</td>
+            <td class="muted mono">{{shortID .ID}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state" style="padding:1.75rem;">No sightings recorded.</div>
+      {{end}}
+    </div>
+  </section>
+</div>
 {{end}}

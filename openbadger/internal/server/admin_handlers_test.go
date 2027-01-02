@@ -15,14 +15,27 @@ import (
 	"github.com/mbaybarsk/openbadger/internal/targets"
 )
 
+func newDebugTestHandler(t *testing.T, opts HandlerOptions) (http.Handler, []*http.Cookie) {
+	t.Helper()
+	opts.EnableDebugEndpoints = true
+	if opts.AdminAuthService == nil {
+		opts.AdminAuthService = newAdminAuthService("admin", "secret", "session-secret", time.Hour, nil)
+	}
+	h := newHandler(opts)
+	return h, loginTestAdmin(t, h)
+}
+
 func TestDebugTargetRangesHandlerCreatesTargetRange(t *testing.T) {
 	t.Parallel()
 
 	store := newTestSQLiteRepo(t)
-	handler := newHandler(HandlerOptions{TargetRangeService: newTargetRangeService(store)})
+	handler, cookies := newDebugTestHandler(t, HandlerOptions{TargetRangeService: newTargetRangeService(store)})
 
 	req := httptest.NewRequest(http.MethodPost, "/debug/target-ranges", strings.NewReader(`{"site_id":"default","name":"branch-a","cidr":"192.0.2.0/24","exclusions":["192.0.2.10"]}`))
 	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -45,10 +58,13 @@ func TestDebugScanProfilesHandlerCreatesScanProfile(t *testing.T) {
 	t.Parallel()
 
 	store := newTestSQLiteRepo(t)
-	handler := newHandler(HandlerOptions{ScanProfileService: newScanProfileService(store)})
+	handler, cookies := newDebugTestHandler(t, HandlerOptions{ScanProfileService: newScanProfileService(store)})
 
 	req := httptest.NewRequest(http.MethodPost, "/debug/scan-profiles", strings.NewReader(`{"site_id":"default","name":"icmp-default","capability":"icmp","timeout_ms":1500,"retry_count":1,"concurrency":4}`))
 	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -71,10 +87,13 @@ func TestDebugCredentialProfilesHandlerCreatesCredentialProfile(t *testing.T) {
 	t.Parallel()
 
 	store := newTestSQLiteRepo(t)
-	handler := newHandler(HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
+	handler, cookies := newDebugTestHandler(t, HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
 
 	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"default","name":"snmp-v2c-default","protocol":"snmp","snmp":{"version":"v2c","community":"public"}}`))
 	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -101,10 +120,13 @@ func TestDebugCredentialProfilesHandlerCreatesSSHCredentialProfile(t *testing.T)
 	t.Parallel()
 
 	store := newTestSQLiteRepo(t)
-	handler := newHandler(HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
+	handler, cookies := newDebugTestHandler(t, HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
 
 	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"default","name":"linux-ssh-default","protocol":"ssh","ssh":{"username":"observer","password":"secret-password"}}`))
 	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -131,10 +153,13 @@ func TestDebugCredentialProfilesHandlerCreatesWinRMCredentialProfile(t *testing.
 	t.Parallel()
 
 	store := newTestSQLiteRepo(t)
-	handler := newHandler(HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
+	handler, cookies := newDebugTestHandler(t, HandlerOptions{CredentialProfileService: newCredentialProfileService(store)})
 
 	req := httptest.NewRequest(http.MethodPost, "/debug/credential-profiles", strings.NewReader(`{"site_id":"default","name":"windows-winrm-default","protocol":"winrm","winrm":{"username":"administrator","password":"secret-password"}}`))
 	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)
@@ -171,9 +196,12 @@ func TestDebugSchedulesHandlerCreatesSchedule(t *testing.T) {
 		t.Fatalf("CreateScanProfile returned error: %v", err)
 	}
 
-	handler := newHandler(HandlerOptions{ScheduleService: newScheduleService(store)})
+	handler, cookies := newDebugTestHandler(t, HandlerOptions{ScheduleService: newScheduleService(store)})
 	req := httptest.NewRequest(http.MethodPost, "/debug/schedules", strings.NewReader(`{"site_id":"default","name":"every-five","cron_expression":"*/5 * * * *","target_range_id":"`+targetRange.ID+`","scan_profile_id":"`+profile.ID+`"}`))
 	req.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)

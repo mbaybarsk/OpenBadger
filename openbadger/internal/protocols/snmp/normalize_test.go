@@ -106,6 +106,71 @@ func TestOIDParsingHelpers(t *testing.T) {
 	if vlanID != 20 || mac != "de:ad:be:ef:10:20" {
 		t.Fatalf("parseQBridgeFDBEntryOID = (%d, %q), want (20, %q)", vlanID, mac, "de:ad:be:ef:10:20")
 	}
+
+	localPort, remIdx, err := parseLLDPRemOID(oidLLDPRemSysName, oidLLDPRemSysName+".0.12.5")
+	if err != nil {
+		t.Fatalf("parseLLDPRemOID returned error: %v", err)
+	}
+	if localPort != 12 || remIdx != 5 {
+		t.Fatalf("parseLLDPRemOID = (%d, %d), want (12, 5)", localPort, remIdx)
+	}
+
+	cdpIf, cdpDev, err := parseCDPCacheOID(oidCDPCacheDeviceId, oidCDPCacheDeviceId+".10101.2")
+	if err != nil {
+		t.Fatalf("parseCDPCacheOID returned error: %v", err)
+	}
+	if cdpIf != 10101 || cdpDev != 2 {
+		t.Fatalf("parseCDPCacheOID = (%d, %d), want (10101, 2)", cdpIf, cdpDev)
+	}
+}
+
+func TestNormalizeLLDPAndCDPNeighbors(t *testing.T) {
+	t.Parallel()
+
+	results, err := NormalizeObservations(NormalizeContext{
+		SiteID:     "default",
+		JobID:      "job-n1",
+		NodeKind:   "monolith",
+		NodeID:     "local",
+		TargetIP:   "10.0.0.1",
+		ObservedAt: mustTime(t, "2026-04-04T12:00:00Z"),
+	}, Result{
+		System: SystemData{SysName: "core-sw-01"},
+		Neighbors: []NeighborEntry{
+			{
+				Protocol:            "lldp",
+				LocalInterfaceIndex: 12,
+				LocalPort:           "Gi1/0/12",
+				RemoteChassisID:     "aa:bb:cc:dd:ee:01",
+				RemotePortID:        "Te1/1/1",
+				RemoteSysName:       "access-sw-02",
+			},
+			{
+				Protocol:            "cdp",
+				LocalInterfaceIndex: 24,
+				LocalPort:           "Gi1/0/24",
+				RemotePortID:        "GigabitEthernet0/1",
+				RemoteSysName:       "gw-01.corp.local",
+				RemotePlatform:      "cisco ISR4331",
+				RemoteIP:            "10.0.0.254",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("NormalizeObservations returned error: %v", err)
+	}
+	if len(results) != 3 {
+		t.Fatalf("len(results) = %d, want 3", len(results))
+	}
+	if results[1].Type != "snmp.lldp_neighbor" || results[1].Scope != "relationship" {
+		t.Fatalf("results[1] = (%q, %q), want (snmp.lldp_neighbor, relationship)", results[1].Type, results[1].Scope)
+	}
+	if results[1].Facts["local_port"] != "Gi1/0/12" || results[1].Facts["remote_sys_name"] != "access-sw-02" {
+		t.Fatalf("unexpected LLDP facts: %#v", results[1].Facts)
+	}
+	if results[2].Type != "snmp.cdp_neighbor" || results[2].Facts["remote_ip"] != "10.0.0.254" {
+		t.Fatalf("unexpected CDP observation: type=%q facts=%#v", results[2].Type, results[2].Facts)
+	}
 }
 
 func mustTime(t *testing.T, value string) time.Time {

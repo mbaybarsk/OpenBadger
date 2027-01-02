@@ -1,23 +1,183 @@
 {{define "content"}}
-<section class="panel">
-  <h2>Schedules</h2>
-  <table>
-    <thead><tr><th>Name</th><th>Site</th><th>Cron</th><th>Target Range</th><th>Scan Profile</th><th>Next Run</th><th>Last Run</th></tr></thead>
-    <tbody>
-    {{range .Schedules}}
-      <tr>
-        <td>{{.Name}}</td>
-        <td>{{.SiteID}}</td>
-        <td><code>{{.CronExpression}}</code></td>
-        <td><code>{{.TargetRangeID}}</code></td>
-        <td><code>{{.ScanProfileID}}</code></td>
-        <td>{{formatTime .NextRunAt}}</td>
-        <td>{{formatTimePtr .LastRunAt}}</td>
-      </tr>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Automated Schedules</h1>
+    <p class="page-subtitle">Keep your asset inventory fresh automatically with recurring target scans.</p>
+  </div>
+</div>
+
+<!-- Create Schedule Card -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Create Recurring Discovery</h3>
+      <div class="card-subtitle">Pick a frequency, target, and discovery method — OpenBadger handles the rest.</div>
+    </div>
+  </div>
+  <div class="card-body">
+    <form method="post" action="/schedules/create">
+      <div class="form-grid">
+        <div class="field">
+          <label for="sched-name">Schedule Name</label>
+          <input id="sched-name" type="text" name="name" placeholder="e.g. Nightly Office LAN Ping" required>
+        </div>
+
+        <div class="field">
+          <label for="schedule-preset">Frequency Preset</label>
+          <select id="schedule-preset">
+            <option value="*/15 * * * *">Every 15 minutes</option>
+            <option value="0 * * * *" selected>Hourly (top of the hour)</option>
+            <option value="0 */6 * * *">Every 6 hours</option>
+            <option value="0 2 * * *">Daily at 2:00 AM UTC</option>
+            <option value="0 3 * * 0">Weekly (Sunday 3:00 AM UTC)</option>
+            <option value="custom">Custom Cron Expression</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="schedule-cron">Cron Expression</label>
+          <input id="schedule-cron" type="text" name="cron_expression" value="0 * * * *" class="mono" required>
+          <span class="field-hint">5-field cron (min hour day month weekday)</span>
+        </div>
+      </div>
+
+      <div class="form-grid mt-2">
+        <div class="field">
+          <label for="sched-target-range">Target</label>
+          <select id="sched-target-range" name="target_range_id">
+            {{range .TargetRanges}}
+              <option value="{{.ID}}">{{.Name}} ({{.CIDR}})</option>
+            {{end}}
+            <option value="__new__" {{if eq (len .TargetRanges) 0}}selected{{end}}>+ Enter a new target...</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="sched-scan-profile">Scan Profile</label>
+          <select id="sched-scan-profile" name="scan_profile_id">
+            {{range .ScanProfiles}}
+              <option value="{{.ID}}">{{.Name}} ({{upper .Capability}})</option>
+            {{end}}
+            <option value="__new__" {{if eq (len .ScanProfiles) 0}}selected{{end}}>+ Quick protocol setup...</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="sched-new-range-wrap" class="form-grid mt-2 {{if gt (len .TargetRanges) 0}}hidden{{end}}">
+        <div class="field">
+          <label for="sched-cidr">Target (CIDR, Range, or IP)</label>
+          <input id="sched-cidr" type="text" name="cidr" placeholder="e.g. 192.168.1.0/24, 192.168.1.10-50, or 192.168.1.50" value="{{if .DetectedSubnets}}{{(index .DetectedSubnets 0).CIDR}}{{end}}">
+        </div>
+        <div class="field">
+          <label for="sched-range-name">Target Label</label>
+          <input id="sched-range-name" type="text" name="range_name" placeholder="e.g. Office LAN">
+        </div>
+        <div class="field">
+          <label for="sched-exclusions">Exclusions (optional)</label>
+          <input id="sched-exclusions" type="text" name="exclusions" placeholder="e.g. 192.168.1.1">
+        </div>
+      </div>
+
+      <div id="sched-new-profile-wrap" class="form-grid mt-2 {{if gt (len .ScanProfiles) 0}}hidden{{end}}">
+        <div class="field">
+          <label for="sched-capability">Discovery Protocol</label>
+          <select id="sched-capability" name="capability" data-protocol-select>
+            <option value="auto" selected>Auto-Badger (Full Smart Discovery)</option>
+            <option value="icmp">Quick Ping (ICMP)</option>
+            <option value="arp">ARP &amp; Neighbor Table (+ DNS)</option>
+            <option value="fingerprint">TCP Port &amp; Service Fingerprint</option>
+            <option value="smb">SMB (Windows — Port 445)</option>
+            <option value="snmp">SNMP Inventory</option>
+            <option value="ssh">SSH (Linux / Network)</option>
+            <option value="winrm">WinRM (Windows)</option>
+            <option value="ad">Active Directory (LDAP Computers)</option>
+          </select>
+        </div>
+        <div class="field hidden" data-credential-wrap>
+          <label for="sched-cred">Credential Profile</label>
+          <select id="sched-cred" name="credential_profile_id" data-credential-select>
+            <option value="">— Select credential —</option>
+            {{range .Credentials}}
+              <option value="{{.ID}}" data-proto="{{.Protocol}}">{{.Name}} ({{upper .Protocol}})</option>
+            {{end}}
+          </select>
+        </div>
+      </div>
+
+      <div class="mt-2 text-right">
+        <button type="submit" class="btn btn-primary">Create Schedule</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- Existing Schedules -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Configured Schedules ({{len .Schedules}})</h3>
+      <div class="card-subtitle">Enabled schedules automatically enqueue scan jobs when due</div>
+    </div>
+  </div>
+  <div class="table-wrap">
+    {{if .Schedules}}
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Target</th>
+          <th>Method</th>
+          <th>Cron</th>
+          <th>Status</th>
+          <th>Next Run</th>
+          <th>Last Run</th>
+          <th class="text-right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Schedules}}
+        <tr>
+          <td><strong>{{.Record.Name}}</strong></td>
+          <td>
+            {{if .TargetRangeCIDR}}
+              <span class="mono" style="font-weight:600;">{{.TargetRangeCIDR}}</span>
+              <div class="asset-sub">{{.TargetRangeName}}</div>
+            {{else}}
+              <code class="muted">{{shortID .Record.TargetRangeID}}</code>
+            {{end}}
+          </td>
+          <td><span class="badge badge-primary">{{protocolLabel .Capability}}</span></td>
+          <td><code>{{.Record.CronExpression}}</code></td>
+          <td>
+            {{if .Record.Enabled}}
+              <span class="badge badge-success">Active</span>
+            {{else}}
+              <span class="badge badge-neutral">Paused</span>
+            {{end}}
+          </td>
+          <td title="{{formatTime .Record.NextRunAt}}">{{relativeTime .Record.NextRunAt}}</td>
+          <td class="muted" title="{{formatTimePtr .Record.LastRunAt}}">{{relativeTimePtr .Record.LastRunAt}}</td>
+          <td class="text-right" style="white-space:nowrap;">
+            <form method="post" action="/schedules/toggle" class="inline-form">
+              <input type="hidden" name="id" value="{{.Record.ID}}">
+              <input type="hidden" name="enabled" value="{{if .Record.Enabled}}false{{else}}true{{end}}">
+              <button type="submit" class="btn btn-secondary btn-sm">{{if .Record.Enabled}}Pause{{else}}Resume{{end}}</button>
+            </form>
+            <form method="post" action="/schedules/delete" class="inline-form" onsubmit="return confirm('Delete this schedule?');">
+              <input type="hidden" name="id" value="{{.Record.ID}}">
+              <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+            </form>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
     {{else}}
-      <tr><td colspan="7">No schedules available.</td></tr>
+    <div class="empty-state">
+      <h3>No schedules configured</h3>
+      <p>Create a recurring schedule above so OpenBadger keeps your inventory up to date automatically.</p>
+    </div>
     {{end}}
-    </tbody>
-  </table>
+  </div>
 </section>
 {{end}}

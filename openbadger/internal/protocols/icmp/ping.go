@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,6 +23,8 @@ const (
 )
 
 var ErrNoReply = errors.New("icmp no reply")
+
+var echoSequence atomic.Uint32
 
 type Result struct {
 	IP         netip.Addr
@@ -74,7 +77,7 @@ func (p *RawProber) Probe(ctx context.Context, ip netip.Addr, timeout time.Durat
 	}
 
 	identifier := uint16(os.Getpid() & 0xffff)
-	sequence := uint16(startedAt.UnixNano())
+	sequence := uint16(echoSequence.Add(1))
 	payload := make([]byte, 8)
 	binary.BigEndian.PutUint64(payload, uint64(startedAt.UnixNano()))
 	request := marshalEchoRequest(identifier, sequence, payload)
@@ -130,6 +133,7 @@ type NormalizeRequest struct {
 	Version     string
 	TargetInput string
 	IP          netip.Addr
+	MACAddress  string
 	ObservedAt  time.Time
 	RTT         time.Duration
 	TTL         int
@@ -167,6 +171,13 @@ func NormalizeAliveObservation(request NormalizeRequest) (observations.Observati
 		facts["ttl"] = request.TTL
 	}
 
+	var identifiers *observations.Identifiers
+	if mac := normalizeNeighborMAC(request.MACAddress); mac != "" {
+		identifiers = &observations.Identifiers{
+			MACAddresses: []string{mac},
+		}
+	}
+
 	return observations.Observation{
 		SchemaVersion: observations.SchemaVersion,
 		ObservationID: uuid.NewString(),
@@ -187,6 +198,7 @@ func NormalizeAliveObservation(request NormalizeRequest) (observations.Observati
 			IP:       ip,
 			Protocol: "icmp",
 		},
+		Identifiers: identifiers,
 		Addresses: &observations.Addresses{
 			IPAddresses: []string{ip},
 		},

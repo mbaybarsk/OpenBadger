@@ -68,6 +68,17 @@ func NormalizeObservations(context NormalizeContext, result Result) ([]observati
 	if machineID := normalizeMachineID(result.MachineID); machineID != "" {
 		identifiers.MachineID = machineID
 	}
+	if serial := strings.TrimSpace(result.SerialNumber); serial != "" {
+		identifiers.SerialNumber = serial
+	}
+	if sysUUID := strings.TrimSpace(result.SystemUUID); sysUUID != "" {
+		identifiers.SystemUUID = strings.ToLower(sysUUID)
+	}
+	for _, nic := range result.NetworkAdapters {
+		if nic.IsPhysical && strings.TrimSpace(nic.MAC) != "" {
+			identifiers.MACAddresses = append(identifiers.MACAddresses, strings.ToLower(strings.TrimSpace(nic.MAC)))
+		}
+	}
 
 	facts := map[string]any{}
 	if hostname != "" {
@@ -99,6 +110,77 @@ func NormalizeObservations(context NormalizeContext, result Result) ([]observati
 	}
 	if value := strings.TrimSpace(result.Architecture); value != "" {
 		facts["architecture"] = value
+	}
+	if value := strings.TrimSpace(result.Vendor); value != "" {
+		facts["vendor"] = value
+	}
+	if value := strings.TrimSpace(result.Model); value != "" {
+		facts["model"] = value
+	}
+	if value := strings.TrimSpace(result.ChassisType); value != "" {
+		facts["chassis_type"] = value
+	}
+	if value := strings.TrimSpace(result.Virtualization); value != "" {
+		facts["virtualization"] = value
+	}
+	if value := strings.TrimSpace(result.BIOSVersion); value != "" {
+		facts["bios_version"] = value
+	}
+	if value := strings.TrimSpace(result.BIOSReleaseDate); value != "" {
+		facts["bios_release_date"] = value
+	}
+	if value := strings.TrimSpace(result.CPUModel); value != "" {
+		facts["cpu_model"] = value
+	}
+	if result.CPUSockets > 0 {
+		facts["cpu_sockets"] = result.CPUSockets
+	}
+	if result.CPUCores > 0 {
+		facts["cpu_cores"] = result.CPUCores
+	}
+	if result.CPUThreads > 0 {
+		facts["cpu_threads"] = result.CPUThreads
+	}
+	if result.RAMTotalGB > 0 {
+		facts["ram_total_gb"] = result.RAMTotalGB
+	}
+	if value := strings.TrimSpace(result.EncryptionStatus); value != "" {
+		facts["encryption_status"] = value
+	}
+	if value := strings.TrimSpace(result.TPMVersion); value != "" {
+		facts["tpm_version"] = value
+	}
+	if value := strings.TrimSpace(result.SecureBoot); value != "" {
+		facts["secure_boot"] = value
+	}
+	if value := strings.TrimSpace(result.BootMode); value != "" {
+		facts["boot_mode"] = value
+	}
+	if value := strings.TrimSpace(result.LastBootAt); value != "" {
+		facts["last_boot_at"] = value
+	}
+	if value := strings.TrimSpace(result.LastLoggedOnUser); value != "" {
+		facts["last_logged_on_user"] = value
+	}
+
+	hwDetails := map[string]any{}
+	if len(result.PhysicalDisks) > 0 {
+		hwDetails["physical_disks"] = result.PhysicalDisks
+	}
+	if len(result.Volumes) > 0 {
+		hwDetails["volumes"] = result.Volumes
+	}
+	if len(result.NetworkAdapters) > 0 {
+		hwDetails["network_adapters"] = result.NetworkAdapters
+	}
+	if len(result.GPUs) > 0 {
+		hwDetails["gpus"] = result.GPUs
+	}
+	if result.Battery != nil && result.Battery.Present {
+		hwDetails["battery"] = result.Battery
+	}
+	if len(hwDetails) > 0 {
+		facts["hardware_details"] = hwDetails
 	}
 
 	port := context.Port

@@ -12,6 +12,8 @@ import (
 type jobStore interface {
 	CreateJob(ctx context.Context, params sqlite.CreateJobParams) (jobtypes.Record, error)
 	ListJobs(ctx context.Context, limit int) ([]jobtypes.Record, error)
+	GetJobDetail(ctx context.Context, jobID string) (sqlite.JobDetail, error)
+	JobSummaryCounts(ctx context.Context, jobIDs []string) (map[string]sqlite.JobSummaryCounts, error)
 }
 
 type jobService struct {
@@ -47,6 +49,22 @@ func (s *jobService) List(ctx context.Context, limit int) ([]jobtypes.Record, er
 	}
 
 	return s.store.ListJobs(ctx, limit)
+}
+
+func (s *jobService) Detail(ctx context.Context, jobID string) (sqlite.JobDetail, error) {
+	if s == nil || s.store == nil {
+		return sqlite.JobDetail{}, errServiceUnavailable("job")
+	}
+
+	return s.store.GetJobDetail(ctx, jobID)
+}
+
+func (s *jobService) SummaryCounts(ctx context.Context, jobIDs []string) (map[string]sqlite.JobSummaryCounts, error) {
+	if s == nil || s.store == nil {
+		return nil, errServiceUnavailable("job")
+	}
+
+	return s.store.JobSummaryCounts(ctx, jobIDs)
 }
 
 func debugJobsHandler(service *jobService) http.HandlerFunc {

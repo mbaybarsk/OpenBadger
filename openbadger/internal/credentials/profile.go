@@ -13,9 +13,15 @@ const (
 	ProtocolSNMP  = "snmp"
 	ProtocolSSH   = "ssh"
 	ProtocolWinRM = "winrm"
+	ProtocolSMB   = "smb"
+	ProtocolAD    = "ad"
 
 	SNMPVersion2c = "v2c"
 	SNMPVersion3  = "v3"
+
+	ADSecurityLDAPS    = "ldaps"
+	ADSecurityStartTLS = "starttls"
+	ADSecurityNone     = "none"
 )
 
 var ErrNotFound = errors.New("credential profile not found")
@@ -25,9 +31,12 @@ type Profile struct {
 	SiteID    string        `json:"site_id"`
 	Name      string        `json:"name"`
 	Protocol  string        `json:"protocol"`
+	UseInAuto bool          `json:"use_in_auto"`
 	SNMP      *SNMPProfile  `json:"snmp,omitempty"`
 	SSH       *SSHProfile   `json:"ssh,omitempty"`
 	WinRM     *WinRMProfile `json:"winrm,omitempty"`
+	SMB       *SMBProfile   `json:"smb,omitempty"`
+	AD        *ADProfile    `json:"ad,omitempty"`
 	CreatedAt time.Time     `json:"created_at"`
 	UpdatedAt time.Time     `json:"updated_at"`
 }
@@ -62,13 +71,34 @@ type WinRMProfile struct {
 	TLSServerName string `json:"tls_server_name,omitempty"`
 }
 
+type SMBProfile struct {
+	Port     int    `json:"port,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+}
+
+type ADProfile struct {
+	Server        string `json:"server,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
+	BaseDN        string `json:"base_dn,omitempty"`
+	Security      string `json:"security,omitempty"`
+	InsecureTLS   bool   `json:"insecure_tls,omitempty"`
+	TLSServerName string `json:"tls_server_name,omitempty"`
+}
+
 type CreateRequest struct {
-	SiteID   string        `json:"site_id"`
-	Name     string        `json:"name"`
-	Protocol string        `json:"protocol"`
-	SNMP     *SNMPProfile  `json:"snmp,omitempty"`
-	SSH      *SSHProfile   `json:"ssh,omitempty"`
-	WinRM    *WinRMProfile `json:"winrm,omitempty"`
+	SiteID    string        `json:"site_id"`
+	Name      string        `json:"name"`
+	Protocol  string        `json:"protocol"`
+	UseInAuto *bool         `json:"use_in_auto,omitempty"`
+	SNMP      *SNMPProfile  `json:"snmp,omitempty"`
+	SSH       *SSHProfile   `json:"ssh,omitempty"`
+	WinRM     *WinRMProfile `json:"winrm,omitempty"`
+	SMB       *SMBProfile   `json:"smb,omitempty"`
+	AD        *ADProfile    `json:"ad,omitempty"`
 }
 
 type DebugCreateResponse struct {
@@ -196,6 +226,54 @@ func WinRMUsesHTTPS(profile *WinRMProfile) bool {
 	return *profile.UseHTTPS
 }
 
+func DefaultSMBPort(port int) int {
+	if port <= 0 {
+		return 445
+	}
+
+	return port
+}
+
+func CloneSMBProfile(profile *SMBProfile) *SMBProfile {
+	if profile == nil {
+		return nil
+	}
+
+	copy := *profile
+	return &copy
+}
+
+func NormalizeADSecurity(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", "ldaps", "tls", "ssl":
+		return ADSecurityLDAPS
+	case "starttls", "start_tls":
+		return ADSecurityStartTLS
+	case "none", "ldap", "plain":
+		return ADSecurityNone
+	default:
+		return strings.ToLower(strings.TrimSpace(value))
+	}
+}
+
+func DefaultADPort(port int, security string) int {
+	if port > 0 {
+		return port
+	}
+	if NormalizeADSecurity(security) == ADSecurityLDAPS {
+		return 636
+	}
+	return 389
+}
+
+func CloneADProfile(profile *ADProfile) *ADProfile {
+	if profile == nil {
+		return nil
+	}
+	copy := *profile
+	return &copy
+}
+
 func CloneProfile(profile *Profile) *Profile {
 	if profile == nil {
 		return nil
@@ -205,6 +283,8 @@ func CloneProfile(profile *Profile) *Profile {
 	copy.SNMP = CloneSNMPProfile(profile.SNMP)
 	copy.SSH = CloneSSHProfile(profile.SSH)
 	copy.WinRM = CloneWinRMProfile(profile.WinRM)
+	copy.SMB = CloneSMBProfile(profile.SMB)
+	copy.AD = CloneADProfile(profile.AD)
 	return &copy
 }
 
@@ -213,6 +293,8 @@ func (p Profile) Sanitized() Profile {
 	copy.SNMP = CloneSNMPProfile(p.SNMP)
 	copy.SSH = CloneSSHProfile(p.SSH)
 	copy.WinRM = CloneWinRMProfile(p.WinRM)
+	copy.SMB = CloneSMBProfile(p.SMB)
+	copy.AD = CloneADProfile(p.AD)
 	if copy.SNMP != nil {
 		copy.SNMP.Community = ""
 		copy.SNMP.AuthPassword = ""
@@ -225,6 +307,12 @@ func (p Profile) Sanitized() Profile {
 	}
 	if copy.WinRM != nil {
 		copy.WinRM.Password = ""
+	}
+	if copy.SMB != nil {
+		copy.SMB.Password = ""
+	}
+	if copy.AD != nil {
+		copy.AD.Password = ""
 	}
 
 	return copy
@@ -246,6 +334,8 @@ func ValidateCreateRequest(request CreateRequest) error {
 		SNMP:     CloneSNMPProfile(request.SNMP),
 		SSH:      CloneSSHProfile(request.SSH),
 		WinRM:    CloneWinRMProfile(request.WinRM),
+		SMB:      CloneSMBProfile(request.SMB),
+		AD:       CloneADProfile(request.AD),
 	}
 
 	return ValidateProfile(profile)
@@ -278,10 +368,55 @@ func ValidateProfile(profile Profile) error {
 		if err := ValidateWinRMProfile(profile.WinRM); err != nil {
 			return err
 		}
+	case ProtocolSMB:
+		if err := ValidateSMBProfile(profile.SMB); err != nil {
+			return err
+		}
+	case ProtocolAD:
+		if err := ValidateADProfile(profile.AD); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("credential profile protocol %q is invalid", profile.Protocol)
 	}
 
+	return nil
+}
+
+func ValidateSMBProfile(profile *SMBProfile) error {
+	if profile == nil {
+		return fmt.Errorf("credential profile smb settings are required")
+	}
+	if profile.Port < 0 || profile.Port > 65535 {
+		return fmt.Errorf("credential profile smb port is invalid")
+	}
+	if strings.TrimSpace(profile.Username) == "" {
+		return fmt.Errorf("credential profile smb username is required")
+	}
+	if profile.Password == "" {
+		return fmt.Errorf("credential profile smb password is required")
+	}
+	return nil
+}
+
+func ValidateADProfile(profile *ADProfile) error {
+	if profile == nil {
+		return fmt.Errorf("credential profile ad settings are required")
+	}
+	if profile.Port < 0 || profile.Port > 65535 {
+		return fmt.Errorf("credential profile ad port is invalid")
+	}
+	if strings.TrimSpace(profile.Username) == "" {
+		return fmt.Errorf("credential profile ad username is required")
+	}
+	if profile.Password == "" {
+		return fmt.Errorf("credential profile ad password is required")
+	}
+	switch NormalizeADSecurity(profile.Security) {
+	case ADSecurityLDAPS, ADSecurityStartTLS, ADSecurityNone:
+	default:
+		return fmt.Errorf("credential profile ad security %q is invalid", profile.Security)
+	}
 	return nil
 }
 

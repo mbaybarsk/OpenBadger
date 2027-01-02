@@ -85,3 +85,43 @@ func TestExpanderExpandValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestNormalizeAndExpandSingleIPAndRanges(t *testing.T) {
+	t.Parallel()
+
+	normTests := []struct {
+		in   string
+		want string
+	}{
+		{in: "192.168.1.50", want: "192.168.1.50/32"},
+		{in: "192.168.1.10-192.168.1.12", want: "192.168.1.10-192.168.1.12"},
+		{in: "192.168.1.10-12", want: "192.168.1.10-192.168.1.12"},
+		{in: "192.168.1.0/24", want: "192.168.1.0/24"},
+	}
+	for _, tc := range normTests {
+		got, err := NormalizeCIDR(tc.in)
+		if err != nil {
+			t.Fatalf("NormalizeCIDR(%q) error = %v", tc.in, err)
+		}
+		if got != tc.want {
+			t.Fatalf("NormalizeCIDR(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	expanded, err := (Expander{}).Expand([]Range{
+		{CIDR: "192.168.1.10-13", Exclusions: []string{"192.168.1.11-12"}},
+		{CIDR: "192.168.1.50"},
+	})
+	if err != nil {
+		t.Fatalf("Expand() error = %v", err)
+	}
+	wantIPs := []string{"192.168.1.10", "192.168.1.13", "192.168.1.50"}
+	if len(expanded) != len(wantIPs) {
+		t.Fatalf("len(expanded) = %d (%+v), want %d", len(expanded), expanded, len(wantIPs))
+	}
+	for i, w := range wantIPs {
+		if expanded[i].IP != w {
+			t.Fatalf("expanded[%d].IP = %q, want %q", i, expanded[i].IP, w)
+		}
+	}
+}

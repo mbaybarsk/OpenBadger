@@ -45,11 +45,25 @@ type FDBEntry struct {
 	VLANID         int
 }
 
+type NeighborEntry struct {
+	Protocol            string
+	LocalInterfaceIndex int
+	LocalPort           string
+	RemoteChassisID     string
+	RemotePortID        string
+	RemotePortDesc      string
+	RemoteSysName       string
+	RemoteSysDesc       string
+	RemotePlatform      string
+	RemoteIP            string
+}
+
 type Result struct {
 	System     SystemData
 	Interfaces []InterfaceData
 	ARPEntries []ARPEntry
 	FDBEntries []FDBEntry
+	Neighbors  []NeighborEntry
 }
 
 type NormalizeContext struct {
@@ -131,7 +145,7 @@ func NormalizeObservations(context NormalizeContext, result Result) ([]observati
 	}
 
 	deviceInfo := LookupDeviceInfo(result.System.SysObjectID, result.System.SysDescr)
-	observationsOut := make([]observations.Observation, 0, 1+len(result.Interfaces)+len(result.ARPEntries)+len(result.FDBEntries))
+	observationsOut := make([]observations.Observation, 0, 1+len(result.Interfaces)+len(result.ARPEntries)+len(result.FDBEntries)+len(result.Neighbors))
 
 	systemFacts := make(map[string]any)
 	if value := strings.TrimSpace(result.System.SysName); value != "" {
@@ -305,6 +319,95 @@ func NormalizeObservations(context NormalizeContext, result Result) ([]observati
 			Addresses:   addresses,
 			Facts:       facts,
 			Relations:   relations,
+		}))
+	}
+
+	for _, entry := range result.Neighbors {
+		protocol := strings.ToLower(strings.TrimSpace(entry.Protocol))
+		obsType := "snmp.lldp_neighbor"
+		if protocol == "cdp" {
+			obsType = "snmp.cdp_neighbor"
+		} else {
+			protocol = "lldp"
+		}
+
+		remoteSysName := strings.TrimSpace(entry.RemoteSysName)
+		remoteChassisID := strings.TrimSpace(entry.RemoteChassisID)
+		remoteIP := strings.TrimSpace(entry.RemoteIP)
+		if remoteSysName == "" && remoteChassisID == "" && remoteIP == "" {
+			continue
+		}
+
+		facts := map[string]any{
+			"protocol": protocol,
+		}
+		if entry.LocalInterfaceIndex > 0 {
+			facts["local_interface_index"] = entry.LocalInterfaceIndex
+		}
+		if value := strings.TrimSpace(entry.LocalPort); value != "" {
+			facts["local_port"] = value
+		}
+		if remoteChassisID != "" {
+			facts["remote_chassis_id"] = remoteChassisID
+		}
+		if value := strings.TrimSpace(entry.RemotePortID); value != "" {
+			facts["remote_port_id"] = value
+		}
+		if value := strings.TrimSpace(entry.RemotePortDesc); value != "" {
+			facts["remote_port_desc"] = value
+		}
+		if remoteSysName != "" {
+			facts["remote_sys_name"] = remoteSysName
+		}
+		if value := strings.TrimSpace(entry.RemoteSysDesc); value != "" {
+			facts["remote_sys_desc"] = value
+		}
+		if value := strings.TrimSpace(entry.RemotePlatform); value != "" {
+			facts["remote_platform"] = value
+		}
+		if remoteIP != "" {
+			facts["remote_ip"] = remoteIP
+		}
+
+		addresses := &observations.Addresses{}
+		if entry.LocalInterfaceIndex > 0 {
+			addresses.InterfaceIndex = entry.LocalInterfaceIndex
+		}
+		if value := strings.TrimSpace(entry.LocalPort); value != "" {
+			addresses.InterfaceName = value
+		}
+
+		peerIdentifiers := map[string]any{}
+		if hn := normalizeHostname(remoteSysName); hn != "" {
+			peerIdentifiers["hostnames"] = []string{hn}
+		}
+		if mac := normalizeMAC(remoteChassisID); mac != "" {
+			peerIdentifiers["mac_addresses"] = []string{mac}
+		}
+		relation := map[string]any{
+			"type": "neighbor_link",
+		}
+		if len(peerIdentifiers) > 0 {
+			relation["peer_identifiers"] = peerIdentifiers
+		}
+		if remoteIP != "" {
+			relation["peer_addresses"] = map[string]any{
+				"ip_addresses": []string{remoteIP},
+			}
+		}
+
+		observationsOut = append(observationsOut, buildObservation(observationSpec{
+			Type:        obsType,
+			Scope:       "relationship",
+			Confidence:  0.90,
+			Context:     context,
+			ObservedAt:  observedAt,
+			TargetInput: targetInput,
+			TargetIP:    targetIP,
+			Identifiers: cloneIdentifiers(baseIdentifiers),
+			Addresses:   addresses,
+			Facts:       facts,
+			Relations:   []map[string]any{relation},
 		}))
 	}
 
@@ -596,4 +699,20 @@ func parseQBridgeFDBEntryOID(baseOID string, fullOID string) (int, string, error
 
 	mac := normalizeMAC(net.HardwareAddr([]byte{byte(suffix[1]), byte(suffix[2]), byte(suffix[3]), byte(suffix[4]), byte(suffix[5]), byte(suffix[6])}).String())
 	return suffix[0], mac, nil
+}
+
+func parseLLDPRemOID(baseOID string, fullOID string) (int, int, error) {
+	suffix, err := oidSuffix(baseOID, fullOID)
+	if err != nil || len(suffix) != 3 {
+		return 0, 0, fmt.Errorf("lldp remote entry oid is invalid")
+	}
+	return suffix[1], suffix[2], nil
+}
+
+func parseCDPCacheOID(baseOID string, fullOID string) (int, int, error) {
+	suffix, err := oidSuffix(baseOID, fullOID)
+	if err != nil || len(suffix) != 2 {
+		return 0, 0, fmt.Errorf("cdp cache entry oid is invalid")
+	}
+	return suffix[0], suffix[1], nil
 }

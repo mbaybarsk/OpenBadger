@@ -1,23 +1,239 @@
 {{define "content"}}
-<section class="panel">
-  <h2>Jobs</h2>
-  <table>
-    <thead><tr><th>ID</th><th>Site</th><th>Kind</th><th>Capability</th><th>Status</th><th>Error</th><th>Updated</th></tr></thead>
-    <tbody>
-    {{range .Jobs}}
-      <tr>
-        <td><code>{{.ID}}</code></td>
-        <td>{{.SiteID}}</td>
-        <td>{{.Kind}}</td>
-        <td>{{.Capability}}</td>
-        <td>{{.Status}}</td>
-        <td>{{if .ErrorSummary}}{{.ErrorSummary}}{{else}}—{{end}}</td>
-        <td>{{formatTime .UpdatedAt}}</td>
-      </tr>
-    {{else}}
-      <tr><td colspan="7">No jobs available.</td></tr>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Discovery &amp; Jobs</h1>
+    <p class="page-subtitle">Launch on-demand target discoveries and monitor scan execution.</p>
+  </div>
+  <div class="page-actions">
+    <a href="/settings" class="btn btn-secondary">Manage Targets &amp; Credentials</a>
+  </div>
+</div>
+
+<!-- Launch Discovery Form -->
+<section id="new-discovery" class="discover-hero">
+  <div class="discover-hero-head">
+    <div>
+      <h2>Start a Target Discovery</h2>
+      <p>Choose a detected local subnet, a saved target, or type any target (CIDR, IP range, or IP) to scan now.</p>
+    </div>
+  </div>
+
+  {{if .DetectedSubnets}}
+  <div class="subnet-chips">
+    <span class="subnet-chips-label">Detected local subnets:</span>
+    {{range .DetectedSubnets}}
+      <button type="button" class="subnet-chip" data-fill-cidr="{{.CIDR}}" data-target-input="#discover-cidr" title="Interface {{.InterfaceName}} ({{.LocalIP}})">
+        <span class="mono">{{.CIDR}}</span>
+        <span class="chip-meta">{{.InterfaceName}} · {{.HostCount}} hosts</span>
+      </button>
     {{end}}
-    </tbody>
-  </table>
+  </div>
+  {{end}}
+
+  <form method="post" action="/discover">
+    <input type="hidden" name="redirect" value="/jobs">
+    <div class="form-row">
+      {{if .SavedRanges}}
+      <div class="field">
+        <label for="discover-saved-range">Saved Target (optional)</label>
+        <select id="discover-saved-range" data-saved-range-select>
+          <option value="">— Custom CIDR —</option>
+          {{range .SavedRanges}}
+            <option value="{{.ID}}" data-cidr="{{.CIDR}}" data-exclusions="{{join .Exclusions ", "}}">{{.Name}} ({{.CIDR}})</option>
+          {{end}}
+        </select>
+      </div>
+      {{end}}
+
+      <div class="field" style="grid-column: span 2;">
+        <label for="discover-cidr">Target (CIDR, IP Range, or Single IP)</label>
+        <input id="discover-cidr" type="text" name="cidr" placeholder="e.g. 192.168.1.0/24, 192.168.1.10-50, or 192.168.1.50" value="{{if .DetectedSubnets}}{{(index .DetectedSubnets 0).CIDR}}{{end}}" required>
+      </div>
+
+      <div class="field">
+        <label for="discover-proto">Discovery Method</label>
+        <select id="discover-proto" name="capability" data-protocol-select>
+          <option value="auto" selected>Auto-Badger (Full Smart Discovery)</option>
+          <option value="icmp">Quick Ping (ICMP)</option>
+          <option value="arp">ARP &amp; Neighbor Table (+ DNS)</option>
+          <option value="fingerprint">TCP Port &amp; Service Fingerprint</option>
+          <option value="smb">SMB (Windows — Port 445)</option>
+          <option value="snmp">SNMP Inventory</option>
+          <option value="ssh">SSH (Linux / Network)</option>
+          <option value="winrm">WinRM (Windows)</option>
+          <option value="ad">Active Directory (LDAP Computers)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="form-row mt-2">
+      <div class="field hidden" data-credential-wrap>
+        <label for="discover-cred">Saved Credential Profile</label>
+        <select id="discover-cred" name="credential_profile_id" data-credential-select>
+          <option value="">— Select credential —</option>
+          {{range .Credentials}}
+            <option value="{{.ID}}" data-proto="{{.Protocol}}">{{.Name}} ({{upper .Protocol}})</option>
+          {{end}}
+        </select>
+        <span class="field-hint">Add encrypted credentials in <a href="/settings">Settings</a>.</span>
+      </div>
+
+      <div class="field hidden" data-snmp-quick-wrap>
+        <label for="discover-snmp-community">Or Quick SNMP v2c Community</label>
+        <input id="discover-snmp-community" type="text" name="snmp_community" placeholder="e.g. public">
+        <span class="field-hint">Used if no saved SNMP profile is selected above.</span>
+      </div>
+
+      <div class="field hidden" data-winrm-options>
+        <label for="discover-winrm-https">WinRM Transport</label>
+        <select id="discover-winrm-https" name="winrm_use_https">
+          <option value="true" selected>HTTPS (Port 5986)</option>
+          <option value="false">HTTP (Port 5985)</option>
+        </select>
+      </div>
+
+      <div class="field hidden" data-winrm-options style="justify-content:center;">
+        <label class="checkbox-row">
+          <input type="checkbox" name="winrm_insecure_tls" value="1">
+          Skip TLS certificate verification (self-signed)
+        </label>
+      </div>
+
+      <div class="field hidden" data-ad-options>
+        <label for="discover-ad-basedn">Base DN (optional)</label>
+        <input id="discover-ad-basedn" type="text" name="ad_base_dn" placeholder="Auto-detect via RootDSE (e.g. DC=corp,DC=local)">
+      </div>
+
+      <div class="field hidden" data-ad-options>
+        <label for="discover-ad-security">AD Security</label>
+        <select id="discover-ad-security" name="ad_security">
+          <option value="">Credential Default</option>
+          <option value="ldaps">LDAPS (Port 636)</option>
+          <option value="starttls">StartTLS (Port 389)</option>
+          <option value="none">LDAP Plain (Port 389)</option>
+        </select>
+      </div>
+
+      <div class="field hidden" data-ad-options style="justify-content:center;">
+        <label class="checkbox-row">
+          <input type="checkbox" name="ad_include_disabled" value="1">
+          Include disabled computers
+        </label>
+      </div>
+
+      <div class="field hidden" data-ad-options style="justify-content:center;">
+        <input type="hidden" name="ad_resolve_dns_present" value="1">
+        <label class="checkbox-row">
+          <input type="checkbox" name="ad_resolve_dns" value="1" checked>
+          Resolve DNS IPs for discovered computers
+        </label>
+      </div>
+
+      <div class="field hidden" data-ad-options style="justify-content:center;">
+        <label class="checkbox-row">
+          <input type="checkbox" name="ad_insecure_tls" value="1">
+          Skip AD TLS certificate verification (self-signed)
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="discover-exclusions">Exclude IPs / CIDRs (optional)</label>
+        <input id="discover-exclusions" type="text" name="exclusions" placeholder="e.g. 192.168.1.1, 192.168.1.254">
+      </div>
+
+      <div class="field" style="max-width:150px;">
+        <label for="discover-timeout">Timeout (ms)</label>
+        <input id="discover-timeout" type="number" name="timeout_ms" min="200" max="30000" placeholder="1000">
+      </div>
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;margin-top:1rem;">
+      <label class="checkbox-row">
+        <input type="checkbox" name="save_range" value="1">
+        Save this target to Settings for reuse
+      </label>
+      <button type="submit" class="btn btn-primary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"/>
+        </svg>
+        Start Discovery Scan
+      </button>
+    </div>
+  </form>
+</section>
+
+<!-- Jobs History Table -->
+<section class="card">
+  <div class="toolbar">
+    <div class="filter-pills" role="group" aria-label="Filter jobs by status">
+      <button type="button" class="filter-pill active" data-job-status-filter="all">All ({{len .Jobs}})</button>
+      <button type="button" class="filter-pill" data-job-status-filter="running">Running ({{.RunningCount}})</button>
+      <button type="button" class="filter-pill" data-job-status-filter="queued">Queued ({{.QueuedCount}})</button>
+      <button type="button" class="filter-pill" data-job-status-filter="success">Success ({{.SuccessCount}})</button>
+      <button type="button" class="filter-pill" data-job-status-filter="failed">Failed ({{.FailedCount}})</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    {{if .Jobs}}
+    <table id="jobs-table">
+      <thead>
+        <tr>
+          <th>Target</th>
+          <th>Method</th>
+          <th>Status</th>
+          <th>Findings</th>
+          <th>Notes / Error</th>
+          <th>Updated</th>
+          <th class="text-right">Details</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Jobs}}
+        {{$counts := index $.JobCounts .ID}}
+        <tr data-job-status="{{.Status}}">
+          <td>
+            <a href="/jobs/{{.ID}}" class="asset-name mono">{{jobTargets .Payload}}</a>
+            <span class="asset-sub mono">{{shortID .ID}}</span>
+          </td>
+          <td><span class="badge badge-primary">{{protocolLabel .Capability}}</span></td>
+          <td>
+            <span class="badge {{statusClass .Status}}">
+              {{if isRunning .Status}}<span class="pulse-dot"></span>{{end}}
+              {{.Status}}
+            </span>
+          </td>
+          <td>
+            {{if gt $counts.ObservationCount 0}}
+              <a href="/jobs/{{.ID}}" style="text-decoration:none;">
+                <strong>{{$counts.AssetCount}}</strong> {{if eq $counts.AssetCount 1}}device{{else}}devices{{end}}
+                <span class="muted">· {{$counts.ObservationCount}} obs</span>
+              </a>
+            {{else}}
+              <span class="muted">0 found</span>
+            {{end}}
+          </td>
+          <td>
+            {{if .ErrorSummary}}
+              <span style="color:var(--danger);font-size:0.84rem;">{{.ErrorSummary}}</span>
+            {{else}}
+              <span class="muted">—</span>
+            {{end}}
+          </td>
+          <td class="muted" title="{{formatTime .UpdatedAt}}">{{relativeTime .UpdatedAt}}</td>
+          <td class="text-right">
+            <a href="/jobs/{{.ID}}" class="btn btn-secondary btn-sm">View</a>
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <div class="empty-state">
+      <h3>No discovery jobs yet</h3>
+      <p>Use the form above to run your first target discovery scan.</p>
+    </div>
+    {{end}}
+  </div>
 </section>
 {{end}}

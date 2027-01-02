@@ -28,6 +28,17 @@ const (
 	oidDot1dBasePortIfIndex = ".1.3.6.1.2.1.17.1.4.1.2"
 	oidDot1dTpFdbPort       = ".1.3.6.1.2.1.17.4.3.1.2"
 	oidDot1qTpFdbPort       = ".1.3.6.1.2.1.17.7.1.2.2.1.2"
+	oidLLDPLocPortId        = ".1.0.8802.1.1.2.1.3.7.1.3"
+	oidLLDPLocPortDesc      = ".1.0.8802.1.1.2.1.3.7.1.4"
+	oidLLDPRemChassisId     = ".1.0.8802.1.1.2.1.4.1.1.5"
+	oidLLDPRemPortId        = ".1.0.8802.1.1.2.1.4.1.1.7"
+	oidLLDPRemPortDesc      = ".1.0.8802.1.1.2.1.4.1.1.8"
+	oidLLDPRemSysName       = ".1.0.8802.1.1.2.1.4.1.1.9"
+	oidLLDPRemSysDesc       = ".1.0.8802.1.1.2.1.4.1.1.10"
+	oidCDPCacheAddress      = ".1.3.6.1.4.1.9.9.23.1.2.1.1.4"
+	oidCDPCacheDeviceId     = ".1.3.6.1.4.1.9.9.23.1.2.1.1.6"
+	oidCDPCacheDevicePort   = ".1.3.6.1.4.1.9.9.23.1.2.1.1.7"
+	oidCDPCachePlatform     = ".1.3.6.1.4.1.9.9.23.1.2.1.1.8"
 )
 
 var ErrNoResponse = errors.New("snmp no response")
@@ -106,11 +117,14 @@ func (c gosnmpCollector) Collect(ctx context.Context, request Request) (Result, 
 		return Result{}, err
 	}
 
+	neighbors := append(collectLLDPEntries(client), collectCDPEntries(client)...)
+
 	return Result{
 		System:     system,
 		Interfaces: collectInterfaces(client),
 		ARPEntries: collectARPEntries(client),
 		FDBEntries: collectFDBEntries(client),
+		Neighbors:  neighbors,
 	}, nil
 }
 
@@ -353,6 +367,159 @@ func collectBridgeFDBEntries(client Client, bridgePortIfIndex map[int]int) []FDB
 	}
 
 	return entries
+}
+
+func collectLLDPEntries(client Client) []NeighborEntry {
+	localPorts := make(map[int]string)
+	for _, pdu := range safeWalk(client, oidLLDPLocPortId) {
+		if idx, err := parseInterfaceIndex(oidLLDPLocPortId, pdu.Name); err == nil && idx > 0 {
+			if val := pduChassisOrPort(pdu); val != "" {
+				localPorts[idx] = val
+			}
+		}
+	}
+	for _, pdu := range safeWalk(client, oidLLDPLocPortDesc) {
+		if idx, err := parseInterfaceIndex(oidLLDPLocPortDesc, pdu.Name); err == nil && idx > 0 {
+			if val := pduString(pdu); val != "" {
+				localPorts[idx] = val
+			}
+		}
+	}
+
+	neighbors := make(map[string]*NeighborEntry)
+	ensure := func(baseOID, oidName string) *NeighborEntry {
+		localPortNum, remIndex, err := parseLLDPRemOID(baseOID, oidName)
+		if err != nil {
+			return nil
+		}
+		key := fmt.Sprintf("%d.%d", localPortNum, remIndex)
+		entry := neighbors[key]
+		if entry == nil {
+			entry = &NeighborEntry{
+				Protocol:            "lldp",
+				LocalInterfaceIndex: localPortNum,
+				LocalPort:           localPorts[localPortNum],
+			}
+			neighbors[key] = entry
+		}
+		return entry
+	}
+
+	for _, pdu := range safeWalk(client, oidLLDPRemChassisId) {
+		if e := ensure(oidLLDPRemChassisId, pdu.Name); e != nil {
+			e.RemoteChassisID = pduChassisOrPort(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidLLDPRemPortId) {
+		if e := ensure(oidLLDPRemPortId, pdu.Name); e != nil {
+			e.RemotePortID = pduChassisOrPort(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidLLDPRemPortDesc) {
+		if e := ensure(oidLLDPRemPortDesc, pdu.Name); e != nil {
+			e.RemotePortDesc = pduString(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidLLDPRemSysName) {
+		if e := ensure(oidLLDPRemSysName, pdu.Name); e != nil {
+			e.RemoteSysName = pduString(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidLLDPRemSysDesc) {
+		if e := ensure(oidLLDPRemSysDesc, pdu.Name); e != nil {
+			e.RemoteSysDesc = pduString(pdu)
+		}
+	}
+
+	result := make([]NeighborEntry, 0, len(neighbors))
+	for _, e := range neighbors {
+		if e.RemoteSysName == "" && e.RemoteChassisID == "" && e.RemotePortID == "" {
+			continue
+		}
+		result = append(result, *e)
+	}
+	return result
+}
+
+func collectCDPEntries(client Client) []NeighborEntry {
+	neighbors := make(map[string]*NeighborEntry)
+	ensure := func(baseOID, oidName string) *NeighborEntry {
+		ifIndex, devIndex, err := parseCDPCacheOID(baseOID, oidName)
+		if err != nil {
+			return nil
+		}
+		key := fmt.Sprintf("%d.%d", ifIndex, devIndex)
+		entry := neighbors[key]
+		if entry == nil {
+			entry = &NeighborEntry{
+				Protocol:            "cdp",
+				LocalInterfaceIndex: ifIndex,
+			}
+			neighbors[key] = entry
+		}
+		return entry
+	}
+
+	for _, pdu := range safeWalk(client, oidCDPCacheDeviceId) {
+		if e := ensure(oidCDPCacheDeviceId, pdu.Name); e != nil {
+			e.RemoteSysName = pduString(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidCDPCacheDevicePort) {
+		if e := ensure(oidCDPCacheDevicePort, pdu.Name); e != nil {
+			e.RemotePortID = pduString(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidCDPCachePlatform) {
+		if e := ensure(oidCDPCachePlatform, pdu.Name); e != nil {
+			e.RemotePlatform = pduString(pdu)
+		}
+	}
+	for _, pdu := range safeWalk(client, oidCDPCacheAddress) {
+		if e := ensure(oidCDPCacheAddress, pdu.Name); e != nil {
+			e.RemoteIP = pduIPv4(pdu)
+		}
+	}
+
+	result := make([]NeighborEntry, 0, len(neighbors))
+	for _, e := range neighbors {
+		if e.RemoteSysName == "" && e.RemoteIP == "" {
+			continue
+		}
+		result = append(result, *e)
+	}
+	return result
+}
+
+func pduChassisOrPort(pdu gosnmp.SnmpPDU) string {
+	raw, ok := pdu.Value.([]byte)
+	if !ok {
+		return pduString(pdu)
+	}
+	if len(raw) == 0 {
+		return ""
+	}
+	if len(raw) == 6 {
+		hasNonPrintable := false
+		for _, b := range raw {
+			if b < 0x20 || b > 0x7e {
+				hasNonPrintable = true
+				break
+			}
+		}
+		if hasNonPrintable {
+			return normalizeMAC(fmt.Sprintf("% x", raw))
+		}
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+func pduIPv4(pdu gosnmp.SnmpPDU) string {
+	raw, ok := pdu.Value.([]byte)
+	if ok && len(raw) == 4 {
+		return fmt.Sprintf("%d.%d.%d.%d", raw[0], raw[1], raw[2], raw[3])
+	}
+	return ""
 }
 
 func safeWalk(client Client, rootOID string) []gosnmp.SnmpPDU {

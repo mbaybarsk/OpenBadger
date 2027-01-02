@@ -396,3 +396,40 @@ func TestProfileSanitized(t *testing.T) {
 func boolRef(value bool) *bool {
 	return &value
 }
+
+func TestADProfileValidationAndSanitization(t *testing.T) {
+	t.Parallel()
+
+	req := CreateRequest{
+		SiteID:   "default",
+		Name:     "corp-ad",
+		Protocol: ProtocolAD,
+		AD: &ADProfile{
+			Server:   "dc01.corp.local",
+			Username: "svc@corp.local",
+			Password: "super-secret-password",
+			Security: "ldaps",
+		},
+	}
+	if err := ValidateCreateRequest(req); err != nil {
+		t.Fatalf("ValidateCreateRequest(ad) error = %v", err)
+	}
+	if DefaultADPort(0, "ldaps") != 636 || DefaultADPort(0, "starttls") != 389 || DefaultADPort(0, "none") != 389 {
+		t.Fatal("DefaultADPort returned unexpected port")
+	}
+	if NormalizeADSecurity("") != ADSecurityLDAPS || NormalizeADSecurity("start_tls") != ADSecurityStartTLS || NormalizeADSecurity("ldap") != ADSecurityNone {
+		t.Fatal("NormalizeADSecurity returned unexpected value")
+	}
+
+	profile := Profile{ID: "ad-1", SiteID: "default", Name: "corp-ad", Protocol: ProtocolAD, AD: CloneADProfile(req.AD)}
+	sanitized := profile.Sanitized()
+	if sanitized.AD == nil || sanitized.AD.Password != "" {
+		t.Fatalf("sanitized.AD = %#v, want password redacted", sanitized.AD)
+	}
+
+	invalid := req
+	invalid.AD = &ADProfile{Username: "svc", Password: "pw", Security: "invalid"}
+	if err := ValidateCreateRequest(invalid); err == nil {
+		t.Fatal("expected error for invalid AD security")
+	}
+}

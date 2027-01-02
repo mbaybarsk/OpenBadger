@@ -255,13 +255,22 @@ func (s *memoryStore) FindAssetsByAddresses(_ context.Context, siteID string, ad
 func (s *memoryStore) CreateAsset(_ context.Context, params CreateAssetParams) (Asset, error) {
 	s.nextID++
 	asset := Asset{
-		ID:          fmt.Sprintf("asset-%d", s.nextID),
-		SiteID:      params.SiteID,
-		Provisional: params.Provisional,
-		FirstSeen:   params.FirstSeen.UTC(),
-		LastSeen:    params.LastSeen.UTC(),
-		CreatedAt:   params.LastSeen.UTC(),
-		UpdatedAt:   params.LastSeen.UTC(),
+		ID:            fmt.Sprintf("asset-%d", s.nextID),
+		SiteID:        params.SiteID,
+		Provisional:   params.Provisional,
+		Vendor:        params.Facts.Vendor,
+		Model:         params.Facts.Model,
+		OSName:        params.Facts.OSName,
+		OSVersion:     params.Facts.OSVersion,
+		DeviceType:    params.Facts.DeviceType,
+		KernelVersion: params.Facts.KernelVersion,
+		Architecture:  params.Facts.Architecture,
+		Domain:        params.Facts.Domain,
+		SysDescr:      params.Facts.SysDescr,
+		FirstSeen:     params.FirstSeen.UTC(),
+		LastSeen:      params.LastSeen.UTC(),
+		CreatedAt:     params.LastSeen.UTC(),
+		UpdatedAt:     params.LastSeen.UTC(),
 	}
 	s.assets[asset.ID] = asset
 	return asset, nil
@@ -270,6 +279,33 @@ func (s *memoryStore) CreateAsset(_ context.Context, params CreateAssetParams) (
 func (s *memoryStore) UpdateAsset(_ context.Context, params UpdateAssetParams) (Asset, error) {
 	asset := s.assets[params.AssetID]
 	asset.Provisional = params.Provisional
+	if params.Facts.Vendor != "" {
+		asset.Vendor = params.Facts.Vendor
+	}
+	if params.Facts.Model != "" {
+		asset.Model = params.Facts.Model
+	}
+	if params.Facts.OSName != "" {
+		asset.OSName = params.Facts.OSName
+	}
+	if params.Facts.OSVersion != "" {
+		asset.OSVersion = params.Facts.OSVersion
+	}
+	if params.Facts.DeviceType != "" {
+		asset.DeviceType = params.Facts.DeviceType
+	}
+	if params.Facts.KernelVersion != "" {
+		asset.KernelVersion = params.Facts.KernelVersion
+	}
+	if params.Facts.Architecture != "" {
+		asset.Architecture = params.Facts.Architecture
+	}
+	if params.Facts.Domain != "" {
+		asset.Domain = params.Facts.Domain
+	}
+	if params.Facts.SysDescr != "" {
+		asset.SysDescr = params.Facts.SysDescr
+	}
 	if asset.FirstSeen.IsZero() || params.FirstSeen.Before(asset.FirstSeen) {
 		asset.FirstSeen = params.FirstSeen.UTC()
 	}
@@ -474,4 +510,46 @@ func mustObservation(t *testing.T, siteID string, observationID string, observed
 	}
 
 	return observation
+}
+
+func TestExtractAssetFactsAndOUIFallback(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	t.Run("winrm server facts", func(t *testing.T) {
+		obs := mustObservation(t, "default", "obs-winrm", now, func(o *observations.Observation) {
+			o.Type = "winrm.windows_host"
+			o.Scope = "asset"
+			o.Facts = map[string]any{
+				"manufacturer": "Dell Inc.",
+				"model":        "PowerEdge R750",
+				"os_name":      "Microsoft Windows Server 2022 Standard",
+				"os_version":   "10.0.20348",
+				"domain":       "corp.local",
+			}
+		})
+		facts := extractAssetFacts(obs, nil)
+		if facts.Vendor != "Dell Inc." || facts.Model != "PowerEdge R750" {
+			t.Fatalf("unexpected vendor/model: %+v", facts)
+		}
+		if facts.DeviceType != "server" || facts.Domain != "corp.local" {
+			t.Fatalf("unexpected device_type/domain: %+v", facts)
+		}
+	})
+
+	t.Run("mac oui fallback for nas", func(t *testing.T) {
+		obs := mustObservation(t, "default", "obs-arp", now, func(o *observations.Observation) {
+			o.Type = "snmp.arp"
+			o.Scope = "sighting"
+			o.Facts = map[string]any{}
+		})
+		facts := extractAssetFacts(obs, []Address{{Type: AddressTypeMAC, Value: "00:11:32:aa:bb:cc"}})
+		if facts.Vendor != "Synology" {
+			t.Fatalf("facts.Vendor = %q, want Synology", facts.Vendor)
+		}
+		if facts.DeviceType != "storage" {
+			t.Fatalf("facts.DeviceType = %q, want storage", facts.DeviceType)
+		}
+	})
 }

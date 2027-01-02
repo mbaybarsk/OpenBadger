@@ -1,0 +1,174 @@
+{{define "content"}}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Network Topology &amp; Switch Ports</h1>
+    <p class="page-subtitle">Interactive device map built from SNMP LLDP/CDP uplinks, Bridge/FDB port tables, ARP neighbors, and subnet groupings.</p>
+  </div>
+  <div class="page-actions">
+    <a href="/api/v1/topology?site_id={{.SelectedSite}}&fallback={{if .IncludeFallback}}1{{else}}0{{end}}" class="btn btn-ghost" target="_blank" rel="noopener">JSON</a>
+    <a href="/ipam{{if .SelectedSite}}?site_id={{.SelectedSite}}{{end}}" class="btn btn-secondary">Subnet IPAM</a>
+  </div>
+</div>
+
+<!-- Controls Bar -->
+<section class="card">
+  <div class="toolbar">
+    <form method="get" action="/topology" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+      {{if gt (len .Sites) 1}}
+      <select name="site_id" onchange="this.form.submit()" style="width:auto;min-width:140px;" aria-label="Filter by site">
+        <option value="">All Sites</option>
+        {{range .Sites}}
+          <option value="{{.ID}}" {{if eq $.SelectedSite .ID}}selected{{end}}>{{.Name}}</option>
+        {{end}}
+      </select>
+      {{end}}
+      <select name="fallback" onchange="this.form.submit()" style="width:auto;min-width:220px;" aria-label="Connection mode">
+        <option value="1" {{if .IncludeFallback}}selected{{end}}>All Connections (L2 + L3 + Subnet)</option>
+        <option value="0" {{if not .IncludeFallback}}selected{{end}}>L2 Switch Ports &amp; LLDP/CDP Only</option>
+      </select>
+    </form>
+
+    <div style="display:flex;gap:0.4rem;margin-left:auto;align-items:center;">
+      <button type="button" class="btn btn-ghost btn-sm" id="topo-zoom-out" title="Zoom out">&minus;</button>
+      <span id="topo-zoom-label" class="muted mono" style="font-size:0.78rem;min-width:42px;text-align:center;">100%</span>
+      <button type="button" class="btn btn-ghost btn-sm" id="topo-zoom-in" title="Zoom in">+</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="topo-reset-btn">Reset Fit</button>
+    </div>
+  </div>
+</section>
+
+<!-- KPI Strip -->
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Nodes</div>
+    <div class="stat-value">{{.Graph.Stats.NodeCount}}</div>
+    <div class="stat-sub">{{.Graph.Stats.EdgeCount}} connections</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Switches / Routers</div>
+    <div class="stat-value">{{.Graph.Stats.SwitchCount}}</div>
+    <div class="stat-sub">Infrastructure devices</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Switch-Port Mappings</div>
+    <div class="stat-value">{{.Graph.Stats.MappedPortCount}}</div>
+    <div class="stat-sub">{{.Graph.Stats.FDBCount}} FDB · {{.Graph.Stats.ARPCount}} ARP</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">LLDP / CDP Uplinks</div>
+    <div class="stat-value">{{.Graph.Stats.LLDPCount}} / {{.Graph.Stats.CDPCount}}</div>
+    <div class="stat-sub">Neighbor discovery links</div>
+  </div>
+</div>
+
+{{if and (eq .Graph.Stats.MappedPortCount 0) (eq .Graph.Stats.LLDPCount 0) (eq .Graph.Stats.CDPCount 0)}}
+<div class="alert alert-info" role="status">
+  <span>No SNMP Bridge/FDB or LLDP/CDP links collected yet. Run an <strong>SNMP</strong> scan against your switches to map exact switch ports and uplinks. Devices are currently grouped by subnet.</span>
+</div>
+{{end}}
+
+<!-- Interactive Topology Canvas + Inspector -->
+<div class="topology-layout">
+  <section class="card topology-stage-card">
+    <div id="topology-stage" class="topology-stage">
+      <svg id="topology-svg" class="topology-svg" viewBox="0 0 1000 560" aria-label="Interactive network topology graph"></svg>
+      <div class="topology-legend">
+        <span><span class="topo-line topo-line-uplink"></span> LLDP / CDP Uplink</span>
+        <span><span class="topo-line topo-line-access"></span> FDB Switch Port</span>
+        <span><span class="topo-line topo-line-l3"></span> ARP Neighbor</span>
+        <span><span class="topo-line topo-line-subnet"></span> Subnet Group</span>
+        <span class="muted" style="margin-left:auto;">Drag nodes to arrange · Drag background to pan · Scroll to zoom</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="card topology-inspector" id="topo-inspector">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title" id="topo-insp-title">Select a Node</h3>
+        <div class="card-subtitle" id="topo-insp-subtitle">Click any device on the map</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="topo-insp-empty" class="muted" style="font-size:0.86rem;">
+        Click a switch, router, subnet hub, or endpoint to highlight its connections and inspect port/VLAN details.
+      </div>
+      <div id="topo-insp-details" class="hidden">
+        <div class="kv-stack">
+          <div><span class="kv-label">Role</span><div id="topo-insp-role" class="kv-value"></div></div>
+          <div id="topo-insp-row-ip"><span class="kv-label">IP Address</span><div id="topo-insp-ip" class="kv-value mono"></div></div>
+          <div id="topo-insp-row-mac"><span class="kv-label">MAC Address</span><div id="topo-insp-mac" class="kv-value mono"></div></div>
+          <div id="topo-insp-row-vendor"><span class="kv-label">Vendor / Model</span><div id="topo-insp-vendor" class="kv-value"></div></div>
+          <div id="topo-insp-row-port" class="hidden"><span class="kv-label">Switch Port</span><div id="topo-insp-port" class="kv-value mono"></div></div>
+          <div><span class="kv-label">Connected Neighbors</span><div id="topo-insp-neighbors" class="mt-half" style="display:flex;flex-direction:column;gap:0.25rem;font-size:0.82rem;"></div></div>
+        </div>
+        <div class="mt-2">
+          <a id="topo-insp-asset-link" href="#" class="btn btn-primary btn-block hidden">Open Asset Detail</a>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- Switch-Port & Neighbor Mapping Table -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Switch-Port &amp; Neighbor Mappings ({{len .Graph.SwitchPorts}})</h3>
+      <div class="card-subtitle">Correlated physical ports and neighbor uplinks from SNMP FDB, LLDP, and CDP tables</div>
+    </div>
+    {{if .Graph.SwitchPorts}}
+    <div class="search-box" style="max-width:260px;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+      </svg>
+      <input id="switchport-search" type="search" placeholder="Search switch, port, device, MAC...">
+    </div>
+    {{end}}
+  </div>
+  <div class="table-wrap">
+    {{if .Graph.SwitchPorts}}
+    <table id="switchport-table">
+      <thead>
+        <tr><th>Switch</th><th>Port</th><th>VLAN</th><th>Connected Device</th><th>IP</th><th>MAC</th><th>Protocol</th><th>Last Seen</th></tr>
+      </thead>
+      <tbody>
+      {{range .Graph.SwitchPorts}}
+        <tr data-sp-row data-search="{{lower .SwitchName}} {{lower .PortName}} {{lower .DeviceName}} {{lower .DeviceIP}} {{lower .DeviceMAC}} {{lower .DeviceVendor}} {{lower .Protocol}}">
+          <td>
+            {{if .SwitchAssetID}}
+              <a href="/assets/{{.SwitchAssetID}}"><strong>{{.SwitchName}}</strong></a>
+            {{else}}
+              <strong>{{.SwitchName}}</strong>
+            {{end}}
+            {{if .SwitchIP}}<div class="muted mono" style="font-size:0.76rem;">{{.SwitchIP}}</div>{{end}}
+          </td>
+          <td class="mono"><strong>{{.PortName}}</strong></td>
+          <td class="mono">{{if gt .VLAN 0}}VLAN {{.VLAN}}{{else}}—{{end}}</td>
+          <td>
+            {{if .DeviceAssetID}}
+              <a href="/assets/{{.DeviceAssetID}}">{{.DeviceName}}</a>
+            {{else}}
+              {{.DeviceName}}
+            {{end}}
+            {{if .DeviceVendor}}<div class="muted" style="font-size:0.76rem;">{{.DeviceVendor}}</div>{{end}}
+          </td>
+          <td class="mono">{{if .DeviceIP}}{{.DeviceIP}}{{else}}—{{end}}</td>
+          <td class="mono">{{if .DeviceMAC}}{{.DeviceMAC}}{{else}}—{{end}}</td>
+          <td><span class="badge {{if or (eq .Protocol "lldp") (eq .Protocol "cdp")}}badge-primary{{else}}badge-neutral{{end}}">{{upper .Protocol}}</span></td>
+          <td class="muted" title="{{formatTime .ObservedAt}}">{{relativeTime .ObservedAt}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <div class="empty-state" style="padding:1.75rem;">
+      <h3>No switch-port mappings yet</h3>
+      <p>Run an SNMP scan against a managed switch to collect Bridge/FDB, LLDP, and CDP tables.</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+
+<script type="application/json" id="topology-data">{{.GraphJSON}}</script>
+{{end}}

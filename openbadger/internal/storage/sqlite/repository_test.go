@@ -30,8 +30,8 @@ func openTestRepository(t *testing.T) *sqlite.Repository {
 	if err != nil {
 		t.Fatalf("ApplyMigrations() error = %v", err)
 	}
-	if applied != 1 {
-		t.Fatalf("ApplyMigrations() applied = %d, want 1", applied)
+	if applied != 9 {
+		t.Fatalf("ApplyMigrations() applied = %d, want 9", applied)
 	}
 
 	// Second call should be a no-op.
@@ -233,12 +233,128 @@ func TestRepositoryObservationsAndCorrelation(t *testing.T) {
 	if len(detail.Sightings) != 1 {
 		t.Fatalf("len(detail.Sightings) = %d, want 1", len(detail.Sightings))
 	}
+	if detail.Asset.OSName != "Ubuntu" {
+		t.Fatalf("detail.Asset.OSName = %q, want %q", detail.Asset.OSName, "Ubuntu")
+	}
+
+	// Subsequent ICMP observation without OS facts must preserve previously learned OSName.
+	icmpObs := observations.Observation{
+		SchemaVersion: observations.SchemaVersion,
+		ObservationID: "obs-2",
+		Type:          "icmp.alive",
+		Scope:         "sighting",
+		SiteID:        sqlite.DefaultSiteID,
+		Emitter: &observations.Emitter{
+			Kind:       "monolith",
+			ID:         "local",
+			Name:       "openbadger",
+			Version:    "0.1.0",
+			Capability: "icmp",
+		},
+		ObservedAt: observedAt.Add(30 * time.Second),
+		Addresses: &observations.Addresses{
+			IPAddresses: []string{"10.0.0.10"},
+		},
+		Facts: map[string]any{"rtt_ms": 1.2},
+		Evidence: &observations.Evidence{
+			Confidence:     0.6,
+			SourceProtocol: "icmp",
+		},
+	}
+	icmpRaw, err := json.Marshal(icmpObs)
+	if err != nil {
+		t.Fatalf("json.Marshal(icmpObs) error = %v", err)
+	}
+	if _, err := repo.CreateObservation(ctx, sqlite.CreateObservationParams{
+		ID:         icmpObs.ObservationID,
+		SiteID:     icmpObs.SiteID,
+		Type:       icmpObs.Type,
+		Scope:      icmpObs.Scope,
+		ObservedAt: icmpObs.ObservedAt,
+		Payload:    icmpRaw,
+	}); err != nil {
+		t.Fatalf("CreateObservation(icmp) error = %v", err)
+	}
+	if _, err := correlator.Correlate(ctx, icmpObs); err != nil {
+		t.Fatalf("Correlate(icmp) error = %v", err)
+	}
+	detailAfterICMP, err := repo.GetAssetDetail(ctx, asset.ID)
+	if err != nil {
+		t.Fatalf("GetAssetDetail(after icmp) error = %v", err)
+	}
+	if detailAfterICMP.Asset.OSName != "Ubuntu" {
+		t.Fatalf("detailAfterICMP.Asset.OSName = %q, want %q preserved", detailAfterICMP.Asset.OSName, "Ubuntu")
+	}
+
+	// Test Site create & delete protection
+	branch, err := repo.CreateSite(ctx, sqlite.CreateSiteParams{
+		Slug:        "branch-office",
+		Name:        "Branch Office",
+		Description: "Remote site",
+	})
+	if err != nil {
+		t.Fatalf("CreateSite() error = %v", err)
+	}
+	if err := repo.DeleteSite(ctx, sqlite.DefaultSiteID); err == nil {
+		t.Fatal("DeleteSite(default) expected error, got nil")
+	}
+	if err := repo.DeleteSite(ctx, branch.ID); err != nil {
+		t.Fatalf("DeleteSite(branch) error = %v", err)
+	}
 
 	deleted, err := repo.DeleteObservationsBefore(ctx, observedAt.Add(time.Minute))
 	if err != nil {
 		t.Fatalf("DeleteObservationsBefore() error = %v", err)
 	}
-	if deleted != 1 {
-		t.Fatalf("deleted = %d, want 1", deleted)
+	if deleted != 2 {
+		t.Fatalf("deleted = %d, want 2", deleted)
+	}
+}
+
+func TestRepositoryADCredentialAndSchedulePayload(t *testing.T) {
+	ctx := context.Background()
+	repo := openTestRepository(t)
+
+	cred, err := repo.CreateCredentialProfile(ctx, credentials.CreateRequest{
+		SiteID:   sqlite.DefaultSiteID,
+		Name:     "Corp AD",
+		Protocol: credentials.ProtocolAD,
+		AD: &credentials.ADProfile{
+			Server:   "dc01.corp.local",
+			Username: "svc@corp.local",
+			Password: "super-secret-ad-password",
+			BaseDN:   "DC=corp,DC=local",
+			Security: credentials.ADSecurityLDAPS,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCredentialProfile(ad) error = %v", err)
+	}
+
+	list, err := repo.ListCredentialProfiles(ctx, 10)
+	if err != nil || len(list) != 1 || list[0].AD == nil || list[0].AD.Password != "" {
+		t.Fatalf("ListCredentialProfiles() = %+v, err=%v, want password redacted", list, err)
+	}
+
+	got, err := repo.GetCredentialProfile(ctx, cred.ID)
+	if err != nil || got.AD == nil || got.AD.Password != "super-secret-ad-password" {
+		t.Fatalf("GetCredentialProfile() = %+v, err=%v, want decrypted password", got, err)
+	}
+
+	due := sqlite.DueSchedule{
+		TargetRange:       sqlite.TargetRange{CIDR: "10.0.0.10/32"},
+		ScanProfile:       sqlite.ScanProfile{Capability: "ad", TimeoutMS: 5000, CredentialProfileID: &cred.ID},
+		CredentialProfile: &got,
+	}
+	rawPayload, err := sqlite.BuildScheduleJobPayload(due)
+	if err != nil {
+		t.Fatalf("BuildScheduleJobPayload(ad) error = %v", err)
+	}
+	parsed, err := jobtypes.ParseADScanPayload(rawPayload)
+	if err != nil {
+		t.Fatalf("ParseADScanPayload() error = %v", err)
+	}
+	if parsed.EffectiveBaseDN() != "DC=corp,DC=local" || parsed.EffectivePort() != 636 {
+		t.Fatalf("parsed AD payload = %+v", parsed)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/mbaybarsk/openbadger/internal/collector"
@@ -14,7 +15,7 @@ import (
 	"github.com/mbaybarsk/openbadger/internal/storage/sqlite"
 )
 
-func Run(ctx context.Context, cfg config.ServerConfig, workerCfg config.WorkerConfig, database config.DatabaseConfig, logger *slog.Logger) error {
+func Run(ctx context.Context, cfg config.ServerConfig, ssoCfg config.SSOConfig, workerCfg config.WorkerConfig, database config.DatabaseConfig, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -35,21 +36,52 @@ func Run(ctx context.Context, cfg config.ServerConfig, workerCfg config.WorkerCo
 	}
 
 	repository := sqlite.NewRepositoryWithOptions(db, sqlite.RepositoryOptions{SecretBox: secretBox})
-	scheduler := newSchedulerService(repository, nil).WithObservationRetention(cfg.ObservationRetention)
-	observationSvc := newObservationService(repository)
+	alertSvc := newAlertService(repository, logger.With("component", "alerts"))
+	scheduler := newSchedulerService(repository, nil).
+		WithObservationRetention(cfg.ObservationRetention).
+		WithOfflineChecker(alertSvc)
+	observationSvc := newObservationService(repository).WithEventRecorder(alertSvc)
 	worker := newWorkerService(repository, observationSvc, collector.NewDefaultRegistry(), nil)
 
+	warnInsecureStartupConfig(cfg, logger)
+
+	assetSvc := newAssetService(repository)
+	adminAuthSvc := newAdminAuthService(cfg.AdminUsername, cfg.AdminPassword, cfg.AdminSessionSecret, cfg.AdminSessionTTL, nil).
+		WithTrustProxyHeaders(cfg.TrustProxyHeaders)
+	localUserSvc := newLocalUserService(repository, nil)
+	if err := localUserSvc.EnsureBootstrapAdmin(ctx, cfg.AdminUsername, cfg.AdminPassword); err != nil {
+		return fmt.Errorf("bootstrap local admin user: %w", err)
+	}
+	ssoSvc := newSSOService(repository, ssoCfg, adminAuthSvc, cfg.PublicURL, cfg.DisableLocalLogin, nil).
+		WithTrustProxyHeaders(cfg.TrustProxyHeaders)
 	httpServer := &http.Server{
-		Addr: cfg.Address,
+		Addr:              cfg.Address,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      120 * time.Second,
+		IdleTimeout:       120 * time.Second,
 		Handler: newHandler(HandlerOptions{
 			JobService:               newJobService(repository),
 			ObservationService:       observationSvc,
-			AssetService:             newAssetService(repository),
+			AssetService:             assetSvc,
+			AlertService:             alertSvc,
+			SiteService:              newSiteService(repository),
 			TargetRangeService:       newTargetRangeService(repository),
 			CredentialProfileService: newCredentialProfileService(repository),
 			ScanProfileService:       newScanProfileService(repository),
 			ScheduleService:          newScheduleService(repository),
-			AdminAuthService:         newAdminAuthService(cfg.AdminUsername, cfg.AdminPassword, cfg.AdminSessionSecret, cfg.AdminSessionTTL, nil),
+			AdminAuthService:         adminAuthSvc,
+			LocalUserService:         localUserSvc,
+			SSOService:               ssoSvc,
+			APITokenService:          newAPITokenService(repository),
+			TopologyService:          newTopologyService(assetSvc, repository),
+			BackupService:            newBackupService(repository, database.Path),
+			MetricsStore:             repository,
+			ReadinessCheck:           db.PingContext,
+			PublicURL:                cfg.PublicURL,
+			TrustProxyHeaders:        cfg.TrustProxyHeaders,
+			EnableDebugEndpoints:     cfg.EnableDebugEndpoints,
+			MetricsPublic:            cfg.MetricsPublic,
 		}),
 	}
 
@@ -133,4 +165,30 @@ func shutdownTimeout(timeout time.Duration) time.Duration {
 	}
 
 	return timeout
+}
+
+func warnInsecureStartupConfig(cfg config.ServerConfig, logger *slog.Logger) {
+	if logger == nil {
+		return
+	}
+
+	const exampleEncryptionKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+	if strings.TrimSpace(cfg.CredentialEncryptionKey) == exampleEncryptionKey {
+		logger.Warn("OPENBADGER_SERVER_CREDENTIAL_ENCRYPTION_KEY is set to the example placeholder value; generate a unique key with 'openssl rand -base64 32'")
+	}
+
+	sessionSecret := strings.TrimSpace(cfg.AdminSessionSecret)
+	switch strings.ToLower(sessionSecret) {
+	case "change-me", "change-me-session-secret", "dev-local-session-secret-change-me":
+		logger.Warn("OPENBADGER_SERVER_ADMIN_SESSION_SECRET is set to a placeholder value; configure a strong random secret before production use")
+	default:
+		if len(sessionSecret) < 16 {
+			logger.Warn("OPENBADGER_SERVER_ADMIN_SESSION_SECRET is shorter than 16 characters; use a stronger random secret")
+		}
+	}
+
+	switch strings.ToLower(strings.TrimSpace(cfg.AdminPassword)) {
+	case "change-me", "change-me-admin-password", "admin", "password":
+		logger.Warn("OPENBADGER_SERVER_ADMIN_PASSWORD is set to a common/placeholder value; change the administrator password immediately")
+	}
 }

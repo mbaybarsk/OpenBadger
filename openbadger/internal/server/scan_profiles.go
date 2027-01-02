@@ -9,6 +9,8 @@ import (
 
 type scanProfileStore interface {
 	CreateScanProfile(ctx context.Context, params profiles.CreateScanProfileRequest) (profiles.ScanProfile, error)
+	ListScanProfiles(ctx context.Context, limit int) ([]profiles.ScanProfile, error)
+	DeleteScanProfile(ctx context.Context, id string) error
 }
 
 type scanProfileService struct {
@@ -25,6 +27,22 @@ func (s *scanProfileService) Create(ctx context.Context, request profiles.Create
 	}
 
 	return s.store.CreateScanProfile(ctx, request)
+}
+
+func (s *scanProfileService) List(ctx context.Context, limit int) ([]profiles.ScanProfile, error) {
+	if s == nil || s.store == nil {
+		return nil, errServiceUnavailable("scan profile")
+	}
+
+	return s.store.ListScanProfiles(ctx, limit)
+}
+
+func (s *scanProfileService) Delete(ctx context.Context, id string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("scan profile")
+	}
+
+	return s.store.DeleteScanProfile(ctx, id)
 }
 
 func debugScanProfilesHandler(service *scanProfileService) http.HandlerFunc {

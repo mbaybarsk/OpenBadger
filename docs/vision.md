@@ -1,145 +1,109 @@
-# OpenBadger Vision  
-  
-## Mission  
-  
-OpenBadger is a free and open source, container-based, agentless asset discovery and inventory platform for internal IT teams.  
-  
-Its purpose is to give organizations a central, evidence-based view of devices across multiple sites by combining active scanning and passive network visibility.  
-  
-## Problem Statement  
-  
-IT teams need accurate inventory across mixed environments that include:  
-  
-- Windows systems  
-- Linux and Unix systems  
-- switches, routers, firewalls, access points, printers, UPSes, and other SNMP-capable devices  
-- devices that do not respond to ping or management protocols  
-  
-Many existing products are expensive, closed, or broader than needed. OpenBadger focuses on the core inventory and discovery features required by most organizations without depending on endpoint agents or paid licensing.  
-  
-## Product Statement  
-  
-OpenBadger discovers, identifies, and inventories devices across multiple networks and sites using:  
-  
-- active discovery via ICMP, SNMP, SSH, and WinRM  
-- passive discovery via packet metadata and flow exports  
-- scheduled scans  
-- centralized correlation of observations into assets  
-  
-OpenBadger is not intended to be an all-in-one IT management suite. It is intended to be a dependable, extensible inventory and discovery core.  
-  
-## Target Users  
-  
-OpenBadger is built for:  
-  
-- internal IT and infrastructure teams  
-- network and systems administrators  
-- single organizations rather than MSPs  
-- mixed Windows, Linux, and network-device environments  
-- small and mid-sized deployments, beginning with up to:  
-  - 10 sites  
-  - 5,000 devices  
-  
-## Core Goals  
-  
-1. **Agentless by default**  
-   - No software agents on endpoints.  
-   - Discovery occurs through network protocols and passive visibility.  
-  
-2. **Central inventory**  
-   - Multiple sites report to a central server.  
-   - Inventory is visible in one place.  
-  
-3. **Mixed-environment support**  
-   - Windows inventory through WinRM/CIM.  
-   - Linux and Unix inventory through SSH.  
-   - Network and appliance inventory through SNMP.  
-   - Basic reachability through ICMP.  
-  
-4. **Passive discovery**  
-   - Detect devices that do not respond to active scans.  
-   - Use packet metadata and flow exports as evidence sources.  
-  
-5. **Evidence-based identity**  
-   - Assets are built from observations.  
-   - IP address alone is never treated as a durable global identity.  
-  
-6. **Simple operations**  
-   - Container-based deployment.  
-   - One central server and one or more site-side collectors/sensors.  
-   - Reasonable defaults and a small operational footprint.  
-  
-7. **Extensible architecture**  
-   - New protocols should fit the same observation pipeline.  
-   - The project should grow without major rewrites.  
-  
-## Design Principles  
-  
-### Observation-first  
-Scanners and sensors produce observations. The server correlates those observations into assets.  
-  
-### Site-aware identity  
-The same private IP range may exist in multiple sites. OpenBadger must remain correct in overlapping RFC1918 environments.  
-  
-### Outbound-friendly collection  
-Collectors and sensors should initiate outbound connections to central whenever possible.  
-  
-### Start small, stay useful  
-OpenBadger should ship a narrow but valuable v0.1 before adding larger features.  
-  
-### Secure by default  
-Credentials are sensitive. Passive capture is sensitive. The system must minimize exposure and avoid collecting unnecessary payload data.  
-  
-### Boring operations  
-Prefer straightforward, dependable components over distributed complexity.  
-  
-## Non-Goals  
-  
-OpenBadger is **not** trying to be:  
-  
-- a vulnerability scanner  
-- a patch management platform  
-- a software license management platform  
-- an endpoint management product  
-- a deep packet inspection platform  
-- a SIEM, IDS, or NDR product  
-- an MSP multi-tenant platform in v0.1  
-- a full CMDB replacement in v0.1  
-  
-## What Success Looks Like in v0.1  
-  
-A successful v0.1 allows an IT team to:  
-  
-- deploy a central server in containers  
-- deploy one collector per site or routing boundary, with one collector able to scan multiple subnets  
-- optionally deploy passive sensors where mirrored traffic or flow exports are available  
-- define sites, target ranges, credentials, and schedules  
-- discover devices through:  
-  - ICMP  
-  - SNMP  
-  - SSH  
-  - WinRM  
-  - passive packet metadata  
-  - flow exports  
-- view a central asset inventory with:  
-  - hostname  
-  - IP addresses  
-  - MAC addresses  
-  - vendor/model  
-  - operating system  
-  - first seen / last seen  
-  - evidence source(s)  
-  
-## Long-Term Direction  
-  
-After the core is stable, OpenBadger can grow carefully through:  
-  
-- better protocol coverage  
-- richer inventory detail  
-- stronger asset correlation  
-- improved dashboards and reporting  
-- external integrations  
-  
-But the core promise should remain unchanged:  
-  
-> OpenBadger provides free, open, agentless asset discovery and inventory for real-world IT environments.  
+# OpenBadger Vision
+
+## Mission
+
+OpenBadger is a free, open-source, agentless asset discovery and hardware inventory platform for internal IT and security teams.
+
+Its purpose is to give organizations a clear, evidence-based view of devices on their networks — without endpoint agents, heavy infrastructure, or paid per-asset licensing.
+
+## Problem Statement
+
+IT teams need accurate, up-to-date inventory across mixed environments that include:
+
+- Windows servers and workstations
+- Linux and Unix systems
+- switches, routers, firewalls, access points, printers, UPSes, and other SNMP-capable devices
+- unmanaged or lightly managed appliances and IoT devices
+
+Many existing inventory tools are expensive, closed-source, agent-heavy, or burdened with distributed database and collector infrastructure that small and mid-sized teams do not want to maintain. OpenBadger focuses on delivering core discovery, inventory, topology, IPAM, and compliance visibility in a single, dependable binary.
+
+## Product Statement
+
+OpenBadger discovers, identifies, and inventories devices using:
+
+- a **single-binary, zero-CGO Go monolith** backed by embedded **SQLite** in WAL mode
+- **agentless active discovery** via Auto-Badger, ICMP, ARP/DNS, TCP/HTTP/TLS fingerprinting, SNMP (v2c/v3), SSH, WinRM, SMB, and Active Directory (LDAP/LDAPS)
+- **scheduled and on-demand scans** with encrypted-at-rest credentials
+- **evidence-based correlation** of immutable observations into durable assets, L2/L3 topology, IPAM grids, alerts, and compliance reports
+- **open integrations** including CSV, Ansible, NetBox, Prometheus metrics, and a native **Model Context Protocol (MCP)** server
+
+OpenBadger is not intended to be a bloated all-in-one IT management suite. It is intended to be a fast, trustworthy, self-hosted inventory and discovery core.
+
+## Target Users
+
+OpenBadger is built for:
+
+- internal IT, systems, and network administrators
+- security and compliance teams in small and mid-sized organizations
+- single organizations rather than multi-tenant MSPs
+- mixed Windows, Linux/Unix, and network-infrastructure environments (from small offices up to thousands of devices)
+
+## Core Goals
+
+1. **Agentless by default**
+   - No software agents to deploy or maintain on endpoints.
+   - Discovery relies on standard network and management protocols.
+
+2. **Boring, single-binary operations**
+   - One static Go binary, one embedded SQLite database file, one container volume.
+   - Automatic schema migrations, built-in health/readiness endpoints, and one-click online backups.
+
+3. **Mixed-environment depth**
+   - Windows hardware, OS, BitLocker, and TPM inventory via WinRM/CIM and SMB.
+   - Linux/Unix OS, hardware, disk, and security inventory via SSH.
+   - Network infrastructure, interfaces, ARP, FDB, and LLDP/CDP topology via SNMP v2c/v3.
+   - Domain computer reconciliation via Active Directory LDAP/LDAPS.
+   - Fast reachability, MAC/OUI, and service classification via ICMP, ARP/DNS, and TCP/HTTP/TLS fingerprinting.
+
+4. **Evidence-based identity**
+   - Scanners emit immutable observations; the correlation engine resolves them into assets.
+   - IP address alone is never treated as a permanent device identity.
+   - Logical sites isolate overlapping private RFC1918 address space.
+
+5. **Secure by default**
+   - AES-GCM encryption at rest for credentials, SSO secrets, and notification secrets.
+   - Local accounts with TOTP MFA and Enterprise OIDC/SSO with RBAC (`admin`/`viewer`).
+   - Scoped API tokens, CSRF protection, rate limiting, strict security headers, and secret log redaction.
+
+6. **Automation & AI ready**
+   - First-class API, Ansible dynamic inventory, NetBox CSV export, Prometheus metrics, and native MCP support (Streamable HTTP and stdio).
+
+## Design Principles
+
+### Observation-first
+Protocol scanners produce immutable normalized observations. The correlation engine decides how observations map to assets, sightings, topology links, and change events.
+
+### Site-aware identity
+The same private IP range may exist across multiple VLANs, offices, or labs. Logical sites keep correlation accurate even when IP space overlaps.
+
+### Simple first, scale deliberately
+Shipping a rock-solid, zero-dependency monolith delivers immediate value without distributed-systems overhead. Any future multi-site remote collection model must preserve the simplicity of single-instance deployments.
+
+### Secure by default
+Credentials and network inventories are high-value targets. Minimize attack surface, run non-root, encrypt secrets at rest, and never expose secret material in UI, API, MCP, or logs.
+
+## Non-Goals
+
+OpenBadger is **not** trying to be:
+
+- a vulnerability scanner or exploit framework
+- a patch management or software deployment platform
+- a software license management suite
+- an endpoint management / MDM product
+- a deep packet inspection platform
+- a SIEM, IDS, or NDR product
+- a multi-tenant MSP platform in v0.1
+- a full ITIL/CMDB ticketing system
+
+## Long-Term Direction
+
+After v0.1 stabilizes in real-world networks, OpenBadger can grow carefully through:
+
+- broader protocol and hardware vendor enrichment
+- optional distributed remote collectors/probes for segmented multi-site deployments
+- optional passive visibility (DHCP/ARP/flow evidence) where appropriate
+- richer compliance frameworks, scheduled reports, and external CMDB syncs
+
+The core promise remains unchanged:
+
+> OpenBadger provides free, open-source, agentless asset discovery and inventory for real-world IT environments — with zero operational bloat.

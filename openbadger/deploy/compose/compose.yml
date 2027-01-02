@@ -3,6 +3,8 @@ services:
     build:
       context: ../..
       dockerfile: deploy/container/Dockerfile
+      args:
+        VERSION: ${OPENBADGER_VERSION:-dev}
     image: openbadger:local
     command: ["server"]
     env_file:
@@ -15,14 +17,26 @@ services:
       OPENBADGER_SERVER_ADMIN_SESSION_SECRET: ${OPENBADGER_SERVER_ADMIN_SESSION_SECRET}
       OPENBADGER_SERVER_CREDENTIAL_ENCRYPTION_KEY: ${OPENBADGER_SERVER_CREDENTIAL_ENCRYPTION_KEY}
       OPENBADGER_SERVER_OBSERVATION_RETENTION: ${OPENBADGER_SERVER_OBSERVATION_RETENTION:-720h}
+      OPENBADGER_SERVER_PUBLIC_URL: ${OPENBADGER_SERVER_PUBLIC_URL:-}
+      OPENBADGER_SERVER_TRUST_PROXY_HEADERS: ${OPENBADGER_SERVER_TRUST_PROXY_HEADERS:-false}
+      OPENBADGER_SERVER_DISABLE_LOCAL_LOGIN: ${OPENBADGER_SERVER_DISABLE_LOCAL_LOGIN:-false}
       OPENBADGER_WORKER_CONCURRENCY: ${OPENBADGER_WORKER_CONCURRENCY:-2}
       OPENBADGER_WORKER_POLL_INTERVAL: ${OPENBADGER_WORKER_POLL_INTERVAL:-1s}
     cap_add:
       - NET_RAW
+    # On Linux hosts, uncomment network_mode: host (and comment out ports) if you want
+    # L2 ARP neighbor discovery and automatic local subnet detection across host NICs.
+    # network_mode: host
     ports:
       - "8080:8080"
     volumes:
       - openbadger_data:/var/lib/openbadger
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

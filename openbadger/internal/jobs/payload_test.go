@@ -248,3 +248,28 @@ func TestParseWinRMScanPayloadValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestParseADScanPayload(t *testing.T) {
+	t.Parallel()
+
+	raw := json.RawMessage(`{"server":"dc01.corp.local","credential_profile":{"name":"corp-ad","protocol":"ad","ad":{"username":"svc@corp.local","password":"secret","base_dn":"DC=corp,DC=local","security":"starttls"}}}`)
+	payload, err := ParseADScanPayload(raw)
+	if err != nil {
+		t.Fatalf("ParseADScanPayload() error = %v", err)
+	}
+	if payload.EffectiveServer() != "dc01.corp.local" || payload.EffectiveBaseDN() != "DC=corp,DC=local" {
+		t.Fatalf("payload server/basedn = %q/%q", payload.EffectiveServer(), payload.EffectiveBaseDN())
+	}
+	if payload.EffectiveSecurity() != "starttls" || payload.EffectivePort() != 389 {
+		t.Fatalf("payload sec/port = %q/%d, want starttls/389", payload.EffectiveSecurity(), payload.EffectivePort())
+	}
+	if !payload.ShouldResolveDNS() {
+		t.Fatal("ShouldResolveDNS() default want true")
+	}
+
+	// Missing server & targets must fail.
+	missing := json.RawMessage(`{"credential_profile":{"protocol":"ad","ad":{"username":"svc","password":"secret"}}}`)
+	if _, err := ParseADScanPayload(missing); err == nil {
+		t.Fatal("expected error when both server and targets are missing")
+	}
+}

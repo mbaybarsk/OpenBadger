@@ -27,11 +27,115 @@ func newAssetService(store assetStore) *assetService {
 }
 
 func (s *assetService) List(ctx context.Context, siteID string, limit int) ([]sqlite.AssetListItem, error) {
+	return s.ListWithOptions(ctx, sqlite.ListAssetsParams{SiteID: strings.TrimSpace(siteID), Limit: limit})
+}
+
+func (s *assetService) ListWithOptions(ctx context.Context, params sqlite.ListAssetsParams) ([]sqlite.AssetListItem, error) {
 	if s == nil || s.store == nil {
 		return nil, errServiceUnavailable("asset")
 	}
 
-	return s.store.ListAssets(ctx, sqlite.ListAssetsParams{SiteID: strings.TrimSpace(siteID), Limit: limit})
+	params.SiteID = strings.TrimSpace(params.SiteID)
+	return s.store.ListAssets(ctx, params)
+}
+
+type assetGovernanceStore interface {
+	UpdateAssetMetadata(ctx context.Context, params sqlite.UpdateAssetMetadataParams) (sqlite.Asset, error)
+	UpdateAssetTag(ctx context.Context, assetID string, tag string, mode string) (sqlite.Asset, error)
+	DeleteTagGlobally(ctx context.Context, tag string) (int, error)
+	BulkUpdateAssets(ctx context.Context, params sqlite.BulkUpdateAssetsParams) (int, error)
+	ArchiveAsset(ctx context.Context, assetID string) error
+	UnarchiveAsset(ctx context.Context, assetID string) error
+	DeleteAsset(ctx context.Context, assetID string) error
+	MergeAssets(ctx context.Context, targetAssetID string, sourceAssetID string) (sqlite.Asset, error)
+}
+
+func (s *assetService) UpdateTag(ctx context.Context, assetID, tag, mode string) (sqlite.Asset, error) {
+	if s == nil || s.store == nil {
+		return sqlite.Asset{}, errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return sqlite.Asset{}, errServiceUnavailable("asset governance")
+	}
+	return gov.UpdateAssetTag(ctx, assetID, tag, mode)
+}
+
+func (s *assetService) DeleteTagGlobally(ctx context.Context, tag string) (int, error) {
+	if s == nil || s.store == nil {
+		return 0, errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return 0, errServiceUnavailable("asset governance")
+	}
+	return gov.DeleteTagGlobally(ctx, tag)
+}
+
+func (s *assetService) UpdateMetadata(ctx context.Context, params sqlite.UpdateAssetMetadataParams) (sqlite.Asset, error) {
+	if s == nil || s.store == nil {
+		return sqlite.Asset{}, errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return sqlite.Asset{}, errServiceUnavailable("asset governance")
+	}
+	return gov.UpdateAssetMetadata(ctx, params)
+}
+
+func (s *assetService) BulkUpdate(ctx context.Context, params sqlite.BulkUpdateAssetsParams) (int, error) {
+	if s == nil || s.store == nil {
+		return 0, errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return 0, errServiceUnavailable("asset governance")
+	}
+	return gov.BulkUpdateAssets(ctx, params)
+}
+
+func (s *assetService) Archive(ctx context.Context, assetID string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return errServiceUnavailable("asset governance")
+	}
+	return gov.ArchiveAsset(ctx, assetID)
+}
+
+func (s *assetService) Unarchive(ctx context.Context, assetID string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return errServiceUnavailable("asset governance")
+	}
+	return gov.UnarchiveAsset(ctx, assetID)
+}
+
+func (s *assetService) Delete(ctx context.Context, assetID string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return errServiceUnavailable("asset governance")
+	}
+	return gov.DeleteAsset(ctx, assetID)
+}
+
+func (s *assetService) Merge(ctx context.Context, targetAssetID, sourceAssetID string) (sqlite.Asset, error) {
+	if s == nil || s.store == nil {
+		return sqlite.Asset{}, errServiceUnavailable("asset")
+	}
+	gov, ok := s.store.(assetGovernanceStore)
+	if !ok {
+		return sqlite.Asset{}, errServiceUnavailable("asset governance")
+	}
+	return gov.MergeAssets(ctx, targetAssetID, sourceAssetID)
 }
 
 func (s *assetService) Detail(ctx context.Context, assetID string) (sqlite.AssetDetail, error) {
@@ -40,6 +144,21 @@ func (s *assetService) Detail(ctx context.Context, assetID string) (sqlite.Asset
 	}
 
 	return s.store.GetAssetDetail(ctx, assetID)
+}
+
+type assetVendorUpdater interface {
+	UpdateAssetVendor(ctx context.Context, assetID string, vendor string) error
+}
+
+func (s *assetService) UpdateVendor(ctx context.Context, assetID string, vendor string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("asset")
+	}
+	updater, ok := s.store.(assetVendorUpdater)
+	if !ok {
+		return nil
+	}
+	return updater.UpdateAssetVendor(ctx, assetID, vendor)
 }
 
 func (s *assetService) ExportCSV(ctx context.Context, siteID string, limit int) ([]byte, error) {
@@ -55,6 +174,39 @@ func (s *assetService) ExportCSV(ctx context.Context, siteID string, limit int) 
 		"asset_id",
 		"site_id",
 		"provisional",
+		"lifecycle_status",
+		"criticality",
+		"owner",
+		"department",
+		"location",
+		"tags",
+		"notes",
+		"device_type",
+		"vendor",
+		"model",
+		"os_name",
+		"os_version",
+		"domain",
+		"architecture",
+		"form_factor",
+		"is_virtual",
+		"hypervisor",
+		"cpu_model",
+		"cpu_cores",
+		"cpu_threads",
+		"ram_total_gb",
+		"ram_slots_used",
+		"ram_slots_total",
+		"disk_total_gb",
+		"disk_used_pct",
+		"bios_version",
+		"bios_release_date",
+		"encryption_status",
+		"tpm_version",
+		"secure_boot",
+		"boot_mode",
+		"last_boot_at",
+		"last_logged_on_user",
 		"hostnames",
 		"fqdn",
 		"serial_number",
@@ -62,6 +214,7 @@ func (s *assetService) ExportCSV(ctx context.Context, siteID string, limit int) 
 		"bios_uuid",
 		"snmp_engine_id",
 		"ssh_host_key_fingerprints",
+		"ad_object_guid",
 		"mac_addresses",
 		"ip_addresses",
 		"first_seen",
@@ -69,10 +222,65 @@ func (s *assetService) ExportCSV(ctx context.Context, siteID string, limit int) 
 	}}
 
 	for _, asset := range assets {
+		lastBoot := ""
+		if asset.Asset.LastBootAt != nil && !asset.Asset.LastBootAt.IsZero() {
+			lastBoot = asset.Asset.LastBootAt.UTC().Format(timeFormatRFC3339)
+		}
+		ramStr := ""
+		if asset.Asset.RAMTotalGB > 0 {
+			ramStr = strconv.FormatFloat(asset.Asset.RAMTotalGB, 'f', 1, 64)
+		}
+		diskStr := ""
+		if asset.Asset.DiskTotalGB > 0 {
+			diskStr = strconv.FormatFloat(asset.Asset.DiskTotalGB, 'f', 1, 64)
+		}
+		diskUsedStr := ""
+		if asset.Asset.DiskUsedPct > 0 {
+			diskUsedStr = strconv.FormatFloat(asset.Asset.DiskUsedPct, 'f', 1, 64)
+		}
+		intStr := func(v int) string {
+			if v <= 0 {
+				return ""
+			}
+			return strconv.Itoa(v)
+		}
 		rows = append(rows, []string{
 			asset.Asset.ID,
 			asset.Asset.SiteID,
 			strconv.FormatBool(asset.Asset.Provisional),
+			asset.Asset.LifecycleStatus,
+			asset.Asset.Criticality,
+			asset.Asset.Owner,
+			asset.Asset.Department,
+			asset.Asset.Location,
+			strings.Join(asset.Asset.Tags, ";"),
+			asset.Asset.Notes,
+			asset.Asset.DeviceType,
+			asset.Asset.Vendor,
+			asset.Asset.Model,
+			asset.Asset.OSName,
+			asset.Asset.OSVersion,
+			asset.Asset.Domain,
+			asset.Asset.Architecture,
+			asset.Asset.FormFactor,
+			strconv.FormatBool(asset.Asset.IsVirtual),
+			asset.Asset.Hypervisor,
+			asset.Asset.CPUModel,
+			intStr(asset.Asset.CPUCores),
+			intStr(asset.Asset.CPUThreads),
+			ramStr,
+			intStr(asset.Asset.RAMSlotsUsed),
+			intStr(asset.Asset.RAMSlotsTotal),
+			diskStr,
+			diskUsedStr,
+			asset.Asset.BIOSVersion,
+			asset.Asset.BIOSReleaseDate,
+			asset.Asset.EncryptionStatus,
+			asset.Asset.TPMVersion,
+			asset.Asset.SecureBoot,
+			asset.Asset.BootMode,
+			lastBoot,
+			asset.Asset.LastLoggedOnUser,
 			strings.Join(asset.Hostnames, ";"),
 			asset.FQDN,
 			asset.SerialNumber,
@@ -80,6 +288,7 @@ func (s *assetService) ExportCSV(ctx context.Context, siteID string, limit int) 
 			asset.BIOSUUID,
 			asset.SNMPEngineID,
 			strings.Join(asset.SSHHostKeyFingerprints, ";"),
+			asset.ADObjectGUID,
 			strings.Join(asset.MACAddresses, ";"),
 			strings.Join(asset.IPAddresses, ";"),
 			asset.Asset.FirstSeen.UTC().Format(timeFormatRFC3339),
@@ -109,13 +318,22 @@ func assetsHandler(service *assetService) http.HandlerFunc {
 			return
 		}
 
-		limit, err := assetLimit(r)
+		limit, err := assetLimit(r, 100)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		offset, err := assetOffset(r)
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
-		assets, err := service.List(r.Context(), r.URL.Query().Get("site_id"), limit)
+		assets, err := service.ListWithOptions(r.Context(), sqlite.ListAssetsParams{
+			SiteID: r.URL.Query().Get("site_id"),
+			Limit:  limit,
+			Offset: offset,
+		})
 		if err != nil {
 			writeAssetError(w, err)
 			return
@@ -167,7 +385,7 @@ func assetsCSVHandler(service *assetService) http.HandlerFunc {
 			return
 		}
 
-		limit, err := assetLimit(r)
+		limit, err := assetLimit(r, 5000)
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
@@ -199,10 +417,10 @@ func writeAssetError(w http.ResponseWriter, err error) {
 	}
 }
 
-func assetLimit(r *http.Request) (int, error) {
+func assetLimit(r *http.Request, defaultLimit int) (int, error) {
 	raw := strings.TrimSpace(r.URL.Query().Get("limit"))
 	if raw == "" {
-		return 100, nil
+		return defaultLimit, nil
 	}
 
 	limit, err := strconv.Atoi(raw)
@@ -210,9 +428,23 @@ func assetLimit(r *http.Request) (int, error) {
 		return 0, fmt.Errorf("limit is invalid")
 	}
 
-	if limit > 500 {
-		limit = 500
+	if limit > 5000 {
+		limit = 5000
 	}
 
 	return limit, nil
+}
+
+func assetOffset(r *http.Request) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("offset"))
+	if raw == "" {
+		return 0, nil
+	}
+
+	offset, err := strconv.Atoi(raw)
+	if err != nil || offset < 0 {
+		return 0, fmt.Errorf("offset is invalid")
+	}
+
+	return offset, nil
 }

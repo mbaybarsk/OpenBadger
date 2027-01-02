@@ -1,0 +1,74 @@
+{{define "content"}}
+<section class="login-card">
+  <div class="login-header">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="24" height="24">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        <path d="M9 12l2 2 4-4"/>
+      </svg>
+    </div>
+    {{if eq .Mode "enroll"}}
+      <h1>Set Up Authenticator MFA</h1>
+      <p>Your account requires two-factor authentication. Scan this code with Google or Microsoft Authenticator.</p>
+    {{else if eq .Mode "recovery"}}
+      <h1>Save Recovery Codes</h1>
+      <p>Store these one-time codes somewhere safe. Each code can be used once if you lose your authenticator app.</p>
+    {{else}}
+      <h1>Two-Factor Verification</h1>
+      <p>Enter the 6-digit code from Google or Microsoft Authenticator for <strong>{{.Username}}</strong>.</p>
+    {{end}}
+  </div>
+
+  {{if .Error}}
+    <div class="alert alert-danger" role="alert">{{.Error}}</div>
+  {{end}}
+
+  {{if eq .Mode "recovery"}}
+    <div class="recovery-codes-grid" id="login-recovery-codes">
+      {{range .RecoveryCodes}}
+        <code class="recovery-code-item mono">{{.}}</code>
+      {{end}}
+    </div>
+    <div style="display:flex;gap:0.5rem;margin-top:1rem;">
+      <button type="button" class="btn btn-secondary copy-btn" style="flex:1;" data-copy-text="{{joinPlain .RecoveryCodes "\n"}}">Copy All</button>
+      <a href="{{.Next}}" class="btn btn-primary" style="flex:1;">Continue</a>
+    </div>
+  {{else if eq .Mode "enroll"}}
+    {{if .Setup}}
+    <div class="mfa-qr-wrap">
+      <img src="{{.Setup.QRDataURI}}" alt="Authenticator QR Code" class="mfa-qr-img" width="190" height="190">
+    </div>
+    <div class="sso-callback-box" style="margin-bottom:1rem;">
+      <span class="sso-callback-label">Manual key:</span>
+      <code class="mono mfa-secret-key">{{.Setup.SecretFormatted}}</code>
+      <button type="button" class="btn btn-secondary btn-sm copy-btn" data-copy-text="{{.Setup.SecretFormatted}}">Copy</button>
+    </div>
+    {{end}}
+    <form method="post" action="/login/mfa" class="login-form">
+      <div class="field">
+        <label for="mfa-enroll-code">Verification Code</label>
+        <input id="mfa-enroll-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" autofocus required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" style="padding:0.65rem 1rem;">
+        Verify &amp; Enable MFA
+      </button>
+      <div class="text-center" style="margin-top:0.25rem;">
+        <a href="/login" class="muted" style="font-size:0.82rem;">Cancel and return to sign in</a>
+      </div>
+    </form>
+  {{else}}
+    <form method="post" action="/login/mfa" class="login-form">
+      <div class="field">
+        <label for="mfa-code">6-Digit Code or Recovery Code</label>
+        <input id="mfa-code" type="text" name="code" autocomplete="one-time-code" placeholder="123456 or ABCD-EFGH" autofocus required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" style="padding:0.65rem 1rem;">
+        Verify &amp; Sign In
+      </button>
+      <div class="text-center" style="margin-top:0.25rem;">
+        <a href="/login" class="muted" style="font-size:0.82rem;">Back to sign in</a>
+      </div>
+    </form>
+  {{end}}
+</section>
+{{end}}

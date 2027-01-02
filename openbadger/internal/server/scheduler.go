@@ -13,11 +13,16 @@ import (
 
 const defaultSchedulerBatchSize = 16
 
+type offlineAssetChecker interface {
+	CheckOfflineCriticalAssets(ctx context.Context, now time.Time, logger *slog.Logger) error
+}
+
 type schedulerService struct {
 	store                scheduleStore
 	now                  func() time.Time
 	batchSize            int
 	observationRetention time.Duration
+	offlineChecker       offlineAssetChecker
 }
 
 func newSchedulerService(store scheduleStore, now func() time.Time) *schedulerService {
@@ -26,6 +31,14 @@ func newSchedulerService(store scheduleStore, now func() time.Time) *schedulerSe
 	}
 
 	return &schedulerService{store: store, now: now, batchSize: defaultSchedulerBatchSize}
+}
+
+func (s *schedulerService) WithOfflineChecker(checker offlineAssetChecker) *schedulerService {
+	if s == nil {
+		return nil
+	}
+	s.offlineChecker = checker
+	return s
 }
 
 func (s *schedulerService) WithObservationRetention(retention time.Duration) *schedulerService {
@@ -120,6 +133,12 @@ func (s *schedulerService) RunOnce(ctx context.Context, logger *slog.Logger) (in
 
 	if err := s.applyObservationRetention(ctx, now, logger); err != nil {
 		return created, err
+	}
+
+	if s.offlineChecker != nil {
+		if err := s.offlineChecker.CheckOfflineCriticalAssets(ctx, now, logger); err != nil {
+			logger.Warn("offline critical asset check failed", "error", err)
+		}
 	}
 
 	return created, nil

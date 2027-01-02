@@ -133,3 +133,66 @@ func TestValidateMigrate(t *testing.T) {
 		t.Fatalf("Validate(migrate) returned error: %v", err)
 	}
 }
+
+func TestSSOConfigLoadAndValidate(t *testing.T) {
+	t.Parallel()
+
+	baseEnv := map[string]string{
+		"OPENBADGER_DATABASE_PATH":                    "/tmp/openbadger.db",
+		"OPENBADGER_SERVER_ADMIN_USERNAME":            "admin",
+		"OPENBADGER_SERVER_ADMIN_PASSWORD":            "admin-password",
+		"OPENBADGER_SERVER_ADMIN_SESSION_SECRET":      "session-secret",
+		"OPENBADGER_SERVER_CREDENTIAL_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		"OPENBADGER_SERVER_PUBLIC_URL":                "https://openbadger.example.com",
+		"OPENBADGER_SERVER_DISABLE_LOCAL_LOGIN":       "true",
+		"OPENBADGER_SSO_ENABLED":                      "true",
+		"OPENBADGER_SSO_PROVIDER":                     "entra",
+		"OPENBADGER_SSO_SLUG":                         "entra",
+		"OPENBADGER_SSO_TENANT_ID":                    "11111111-2222-3333-4444-555555555555",
+		"OPENBADGER_SSO_CLIENT_ID":                    "client-123",
+		"OPENBADGER_SSO_CLIENT_SECRET":                "secret-xyz",
+		"OPENBADGER_SSO_ALLOWED_DOMAINS":              "example.com,corp.example.com",
+		"OPENBADGER_SSO_ADMIN_GROUPS":                 "grp-admin",
+		"OPENBADGER_SSO_DEFAULT_ROLE":                 "viewer",
+	}
+
+	cfg, err := LoadFromEnvironment(baseEnv)
+	if err != nil {
+		t.Fatalf("LoadFromEnvironment error: %v", err)
+	}
+	if err := cfg.Validate("server"); err != nil {
+		t.Fatalf("Validate(server) error: %v", err)
+	}
+	if !cfg.Server.DisableLocalLogin || cfg.Server.PublicURL != "https://openbadger.example.com" {
+		t.Fatalf("unexpected server SSO config: %+v", cfg.Server)
+	}
+	resolved, err := cfg.SSO.ToResolvedProvider()
+	if err != nil {
+		t.Fatalf("ToResolvedProvider error: %v", err)
+	}
+	if !resolved.ManagedByEnv || len(resolved.AllowedDomains) != 2 || resolved.DefaultRole != "viewer" {
+		t.Fatalf("unexpected resolved provider: %+v", resolved.Provider)
+	}
+
+	// Invalid public URL
+	badURL := map[string]string{}
+	for k, v := range baseEnv {
+		badURL[k] = v
+	}
+	badURL["OPENBADGER_SERVER_PUBLIC_URL"] = "ftp://invalid"
+	cfgBadURL, _ := LoadFromEnvironment(badURL)
+	if err := cfgBadURL.Validate("server"); err == nil {
+		t.Fatal("expected error for invalid public URL")
+	}
+
+	// Invalid SSO config (missing client ID)
+	badSSO := map[string]string{}
+	for k, v := range baseEnv {
+		badSSO[k] = v
+	}
+	badSSO["OPENBADGER_SSO_CLIENT_ID"] = ""
+	cfgBadSSO, _ := LoadFromEnvironment(badSSO)
+	if err := cfgBadSSO.Validate("server"); err == nil {
+		t.Fatal("expected error for missing SSO client ID")
+	}
+}

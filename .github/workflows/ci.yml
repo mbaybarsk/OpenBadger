@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - monolith-redesign
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test & Vet
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: openbadger
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: openbadger/go.mod
+          cache-dependency-path: openbadger/go.sum
+
+      - name: Verify go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Cross-compile static binaries
+        run: |
+          CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/mbaybarsk/openbadger/internal/version.Version=ci" -o /tmp/openbadger-linux-amd64 ./cmd/openbadger
+          CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/mbaybarsk/openbadger/internal/version.Version=ci" -o /tmp/openbadger-linux-arm64 ./cmd/openbadger
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/mbaybarsk/openbadger/internal/version.Version=ci" -o /tmp/openbadger-windows-amd64.exe ./cmd/openbadger
+          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/mbaybarsk/openbadger/internal/version.Version=ci" -o /tmp/openbadger-darwin-arm64 ./cmd/openbadger
+
+  docker:
+    name: Container Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build container image
+        uses: docker/build-push-action@v6
+        with:
+          context: openbadger
+          file: openbadger/deploy/container/Dockerfile
+          push: false
+          load: true
+          tags: openbadger:ci
+          build-args: |
+            VERSION=ci
+
+      - name: Verify container binary version
+        run: docker run --rm openbadger:ci --version

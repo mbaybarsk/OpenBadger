@@ -1,0 +1,214 @@
+{{define "content"}}
+<div class="breadcrumb">
+  <a href="/jobs">Discovery &amp; Jobs</a>
+  <span>/</span>
+  <span class="mono">{{.Targets}}</span>
+</div>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title" style="display:flex;align-items:center;gap:0.65rem;flex-wrap:wrap;">
+      <span class="mono">{{.Targets}}</span>
+      <span class="badge badge-primary">{{protocolLabel .Detail.Job.Capability}}</span>
+      <span class="badge {{statusClass .Detail.Job.Status}}">
+        {{if isRunning .Detail.Job.Status}}<span class="pulse-dot"></span>{{end}}
+        {{.Detail.Job.Status}}
+      </span>
+    </h1>
+    <p class="page-subtitle">
+      Job ID <code style="margin-right:0.35rem;">{{.Detail.Job.ID}}</code>
+      <button type="button" class="copy-btn" data-copy="{{.Detail.Job.ID}}" title="Copy Job ID" aria-label="Copy Job ID">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+      · Site <strong>{{.Detail.Job.SiteID}}</strong>
+    </p>
+  </div>
+  <div class="page-actions">
+    <a href="/jobs" class="btn btn-ghost">&larr; Back to Jobs</a>
+  </div>
+</div>
+
+{{if .Detail.Job.ErrorSummary}}
+<section class="card" style="border-color:var(--danger);">
+  <div class="card-body">
+    <div class="kv-label" style="color:var(--danger);">Job Error</div>
+    <div style="color:var(--danger);margin-top:0.25rem;">{{.Detail.Job.ErrorSummary}}</div>
+  </div>
+</section>
+{{end}}
+
+<!-- Session Overview KPIs -->
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <div>
+      <div class="kpi-label">Devices Found</div>
+      <div class="kpi-value">{{len .Detail.Assets}}</div>
+      <div class="kpi-meta">Unique assets correlated</div>
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div>
+      <div class="kpi-label">Observations</div>
+      <div class="kpi-value">{{.Detail.ObservationCount}}</div>
+      <div class="kpi-meta">Protocol sightings collected</div>
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div>
+      <div class="kpi-label">Duration</div>
+      <div class="kpi-value">{{formatDuration .Detail.Duration}}</div>
+      <div class="kpi-meta" title="{{formatTimePtr .Detail.Job.StartedAt}}">Started {{relativeTimePtr .Detail.Job.StartedAt}}</div>
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div>
+      <div class="kpi-label">Protocols Observed</div>
+      <div class="kpi-value" style="font-size:1.1rem;margin-top:0.35rem;">
+        {{if .Detail.Protocols}}
+          {{range .Detail.Protocols}}<span class="badge badge-primary" style="margin-right:0.25rem;">{{protocolLabel .}}</span>{{end}}
+        {{else}}
+          <span class="muted">—</span>
+        {{end}}
+      </div>
+      <div class="kpi-meta" title="{{formatTimePtr .Detail.Job.CompletedAt}}">Completed {{relativeTimePtr .Detail.Job.CompletedAt}}</div>
+    </div>
+  </div>
+</section>
+
+<!-- Discovered / Updated Devices -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Devices Found in This Session ({{len .Detail.Assets}})</h3>
+      <div class="card-subtitle">Unique assets discovered or enriched during this run</div>
+    </div>
+  </div>
+  <div class="table-wrap">
+    {{if .Detail.Assets}}
+    <table>
+      <thead>
+        <tr>
+          <th>Device</th>
+          <th>IP / MAC</th>
+          <th>Vendor / Model</th>
+          <th>Operating System</th>
+          <th>Protocols</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Detail.Assets}}
+        <tr>
+          <td>
+            <a href="/assets/{{.AssetID}}" class="asset-name">{{.DisplayName}}</a>
+            {{if .DeviceType}}
+              <span class="badge badge-neutral" style="margin-left:0.35rem;">{{deviceTypeLabel .DeviceType}}</span>
+            {{end}}
+            {{if .Summary}}
+              <div class="asset-sub">{{.Summary}}</div>
+            {{end}}
+          </td>
+          <td>
+            {{if .PrimaryIP}}<div><span class="ip-pill">{{.PrimaryIP}}</span></div>{{end}}
+            {{if .PrimaryMAC}}
+              <div class="muted mono" style="font-size:0.78rem;margin-top:0.2rem;">
+                <button type="button" class="mac-lookup-btn" data-mac-lookup="{{.PrimaryMAC}}" data-asset-id="{{.AssetID}}" title="Click to look up MAC vendor online">{{.PrimaryMAC}}</button>
+              </div>
+            {{end}}
+          </td>
+          <td>
+            {{if .Vendor}}
+              <div><strong>{{.Vendor}}</strong></div>
+              {{if .Model}}<div class="muted" style="font-size:0.8rem;">{{.Model}}</div>{{end}}
+            {{else}}
+              <span class="muted">—</span>
+            {{end}}
+          </td>
+          <td>
+            {{if .OSName}}
+              {{assetOSLabel .OSName .OSVersion}}
+            {{else}}
+              <span class="muted">—</span>
+            {{end}}
+          </td>
+          <td>
+            {{range .Protocols}}
+              <span class="badge badge-primary" style="margin-right:0.2rem;">{{protocolLabel .}}</span>
+            {{end}}
+          </td>
+          <td>
+            {{if .Provisional}}
+              <span class="badge badge-queued">Provisional</span>
+            {{else}}
+              <span class="badge badge-success">Verified</span>
+            {{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <div class="empty-state">
+      <h3>No devices recorded for this session</h3>
+      <p>{{if isRunning .Detail.Job.Status}}This discovery job is still running — findings will appear automatically once it finishes.{{else}}No responsive hosts were found in this target range during this scan.{{end}}</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+
+<!-- Detailed Findings / Observations Log -->
+<section class="card">
+  <div class="card-header">
+    <div>
+      <h3 class="card-title">Session Findings Log ({{len .Detail.Findings}})</h3>
+      <div class="card-subtitle">Every raw protocol observation captured during this discovery session</div>
+    </div>
+  </div>
+  <div class="table-wrap">
+    {{if .Detail.Findings}}
+    <table>
+      <thead>
+        <tr>
+          <th>IP Address</th>
+          <th>Protocol</th>
+          <th>Observation</th>
+          <th>Hostname / MAC</th>
+          <th>Details Found</th>
+          <th>Observed</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Detail.Findings}}
+        <tr>
+          <td>
+            {{if .AssetID}}
+              <a href="/assets/{{.AssetID}}" class="ip-pill" style="text-decoration:none;">{{if .IP}}{{.IP}}{{else}}{{shortID .AssetID}}{{end}}</a>
+            {{else}}
+              <span class="ip-pill">{{.IP}}</span>
+            {{end}}
+          </td>
+          <td><span class="badge badge-primary">{{protocolLabel .Protocol}}</span></td>
+          <td><code>{{.ObservationType}}</code></td>
+          <td>
+            {{if .Hostname}}<div><strong>{{.Hostname}}</strong></div>{{end}}
+            {{if .MAC}}
+              <div class="muted mono" style="font-size:0.78rem;">
+                <button type="button" class="mac-lookup-btn" data-mac-lookup="{{.MAC}}" data-asset-id="{{.AssetID}}" title="Click to look up MAC vendor online">{{.MAC}}</button>
+              </div>
+            {{end}}
+            {{if and (not .Hostname) (not .MAC)}}<span class="muted">—</span>{{end}}
+          </td>
+          <td style="font-size:0.84rem;">
+            {{if .Details}}{{.Details}}{{else}}<span class="muted">—</span>{{end}}
+          </td>
+          <td class="muted" title="{{formatTime .ObservedAt}}">{{formatTime .ObservedAt}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <div class="empty-state" style="padding:1.75rem;">No protocol observations were emitted by this job.</div>
+    {{end}}
+  </div>
+</section>
+{{end}}

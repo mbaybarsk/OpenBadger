@@ -1,0 +1,222 @@
+{{define "content"}}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Subnet IPAM Grid</h1>
+    <p class="page-subtitle">Visual IPv4 address utilization across active, offline, reserved, and free addresses.</p>
+  </div>
+  <div class="page-actions">
+    {{if .IPAM.CIDR}}
+      <a href="/api/v1/ipam?cidr={{.IPAM.CIDR}}&site_id={{.SelectedSite}}&online_hours={{.IPAM.OnlineHours}}" class="btn btn-ghost" target="_blank" rel="noopener">JSON</a>
+    {{end}}
+    <a href="/topology{{if .SelectedSite}}?site_id={{.SelectedSite}}{{end}}" class="btn btn-secondary">Topology Map</a>
+  </div>
+</div>
+
+<!-- Subnet Picker -->
+<section class="card">
+  <div class="card-body">
+    <form method="get" action="/ipam">
+      {{if or .SavedRanges .DetectedSubnets}}
+      <div class="subnet-chips" style="margin-bottom:0.85rem;">
+        {{if .SavedRanges}}
+          <span class="subnet-chips-label">Saved:</span>
+          {{range .SavedRanges}}
+            <a href="/ipam?range_id={{.ID}}&online_hours={{$.IPAM.OnlineHours}}" class="subnet-chip {{if eq $.SelectedRangeID .ID}}active{{end}}">
+              <span class="mono">{{.CIDR}}</span>
+              <span class="chip-meta">{{.Name}}</span>
+            </a>
+          {{end}}
+        {{end}}
+        {{if .DetectedSubnets}}
+          <span class="subnet-chips-label" style="margin-left:0.5rem;">Local:</span>
+          {{range .DetectedSubnets}}
+            <a href="/ipam?cidr={{.CIDR}}&online_hours={{$.IPAM.OnlineHours}}" class="subnet-chip">
+              <span class="mono">{{.CIDR}}</span>
+              <span class="chip-meta">{{.InterfaceName}}</span>
+            </a>
+          {{end}}
+        {{end}}
+      </div>
+      {{end}}
+
+      <div class="form-row">
+        {{if gt (len .Sites) 1}}
+        <div class="field" style="max-width:170px;">
+          <label for="ipam-site">Site / Group</label>
+          <select id="ipam-site" name="site_id">
+            <option value="">All Sites</option>
+            {{range .Sites}}
+              <option value="{{.ID}}" {{if eq $.SelectedSite .ID}}selected{{end}}>{{.Name}}</option>
+            {{end}}
+          </select>
+        </div>
+        {{end}}
+        <div class="field">
+          <label for="ipam-cidr">Subnet (IPv4 /20 – /32)</label>
+          <input id="ipam-cidr" type="text" name="cidr" value="{{.IPAM.CIDR}}" placeholder="e.g. 192.168.1.0/24" class="mono" required>
+        </div>
+        <div class="field" style="max-width:180px;">
+          <label for="ipam-online-hours">Online Window</label>
+          <select id="ipam-online-hours" name="online_hours">
+            <option value="1" {{if eq .IPAM.OnlineHours 1}}selected{{end}}>Last 1 hour</option>
+            <option value="24" {{if eq .IPAM.OnlineHours 24}}selected{{end}}>Last 24 hours</option>
+            <option value="168" {{if eq .IPAM.OnlineHours 168}}selected{{end}}>Last 7 days</option>
+            <option value="720" {{if eq .IPAM.OnlineHours 720}}selected{{end}}>Last 30 days</option>
+          </select>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary btn-block" style="height:37px;">Load Grid</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</section>
+
+{{if .ErrorMessage}}
+  <div class="alert alert-danger" role="alert"><span>{{.ErrorMessage}}</span></div>
+{{else}}
+
+<!-- KPI Strip -->
+<div class="stats-grid stats-grid-5">
+  <div class="stat-card">
+    <div class="stat-label">Utilization</div>
+    <div class="stat-value">{{.IPAM.UtilizationPct}}%</div>
+    <div class="stat-sub">{{.IPAM.CIDR}}{{if .IPAM.RangeName}} · {{.IPAM.RangeName}}{{end}}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Active</div>
+    <div class="stat-value" style="color:var(--success);">{{.IPAM.ActiveCount}}</div>
+    <div class="stat-sub">Seen in last {{.IPAM.OnlineHours}}h</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Offline / Stale</div>
+    <div class="stat-value" style="color:var(--warning);">{{.IPAM.OfflineCount}}</div>
+    <div class="stat-sub">Older than {{.IPAM.OnlineHours}}h</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Reserved / Excluded</div>
+    <div class="stat-value" style="color:var(--text-secondary);">{{.IPAM.ReservedCount}}</div>
+    <div class="stat-sub">Net, bcast &amp; exclusions</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Free</div>
+    <div class="stat-value" style="color:var(--primary);">{{.IPAM.FreeCount}}</div>
+    <div class="stat-sub">Available addresses</div>
+  </div>
+</div>
+
+{{if gt (len .IPAM.Blocks) 1}}
+<div class="tabs" style="margin-bottom:1rem;">
+  {{range $i, $b := .IPAM.Blocks}}
+    <a href="/ipam?cidr={{$.IPAM.CIDR}}&site_id={{$.SelectedSite}}&online_hours={{$.IPAM.OnlineHours}}&block={{$i}}{{if $.SelectedRangeID}}&range_id={{$.SelectedRangeID}}{{end}}"
+       class="tab-btn {{if eq $i $.IPAM.SelectedBlock}}active{{end}}">
+      {{$b.Label}} ({{$b.ActiveCount}}↑ / {{$b.OfflineCount}}↓)
+    </a>
+  {{end}}
+</div>
+{{end}}
+
+<!-- Grid + Inspector -->
+<div class="ipam-layout">
+  <section class="card">
+    <div class="toolbar">
+      <div class="search-box" style="max-width:260px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+        </svg>
+        <input id="ipam-search" type="search" placeholder="Filter IP, host, vendor...">
+      </div>
+      <div class="filter-pills">
+        <button type="button" class="pill active" data-ipam-filter="all">All</button>
+        <button type="button" class="pill" data-ipam-filter="active"><span class="ipam-dot ipam-dot-active"></span>Active</button>
+        <button type="button" class="pill" data-ipam-filter="offline"><span class="ipam-dot ipam-dot-offline"></span>Offline</button>
+        <button type="button" class="pill" data-ipam-filter="reserved"><span class="ipam-dot ipam-dot-reserved"></span>Reserved</button>
+        <button type="button" class="pill" data-ipam-filter="free"><span class="ipam-dot ipam-dot-free"></span>Free</button>
+      </div>
+    </div>
+    <div class="card-body">
+      {{range $i, $b := .IPAM.Blocks}}
+        {{if eq $i $.IPAM.SelectedBlock}}
+          <div id="ipam-grid" class="ipam-grid" role="grid" aria-label="IPv4 addresses in {{$b.CIDR}}">
+            {{range $b.Cells}}
+              <button type="button"
+                class="ipam-cell ipam-{{.Status}}"
+                data-ip="{{.IP}}"
+                data-octet="{{.HostOctet}}"
+                data-status="{{.Status}}"
+                data-reason="{{.Reason}}"
+                data-asset-id="{{.AssetID}}"
+                data-name="{{.DisplayName}}"
+                data-vendor="{{.Vendor}}"
+                data-model="{{.Model}}"
+                data-os="{{.OSName}}"
+                data-device-type="{{.DeviceType}}"
+                data-mac="{{.MAC}}"
+                data-lifecycle="{{.LifecycleStatus}}"
+                data-last-seen="{{.LastSeenRelative}}"
+                data-search="{{lower .IP}} {{lower .DisplayName}} {{lower .Vendor}} {{lower .Model}} {{lower .OSName}} {{lower .MAC}} {{lower .Reason}}"
+                title="{{.IP}} — {{if .DisplayName}}{{.DisplayName}}{{else if .Reason}}{{.Reason}}{{else}}{{.Status}}{{end}}">
+                <span class="ipam-octet">.{{.HostOctet}}</span>
+                {{if .DisplayName}}
+                  <span class="ipam-cell-label">{{.DisplayName}}</span>
+                {{else if eq .Reason "network"}}
+                  <span class="ipam-cell-label">NET</span>
+                {{else if eq .Reason "broadcast"}}
+                  <span class="ipam-cell-label">BCST</span>
+                {{else if eq .Reason "excluded"}}
+                  <span class="ipam-cell-label">EXCL</span>
+                {{end}}
+              </button>
+            {{end}}
+          </div>
+        {{end}}
+      {{end}}
+      <div class="ipam-legend">
+        <span><span class="ipam-dot ipam-dot-active"></span> Active (online)</span>
+        <span><span class="ipam-dot ipam-dot-offline"></span> Offline / Stale</span>
+        <span><span class="ipam-dot ipam-dot-reserved"></span> Reserved / Excluded</span>
+        <span><span class="ipam-dot ipam-dot-free"></span> Free / Unseen</span>
+        <span class="muted" style="margin-left:auto;">Click any address cell to inspect or scan.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Inspector Sidebar -->
+  <aside class="card ipam-inspector" id="ipam-inspector">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title" id="ipam-insp-ip">Select an IP</h3>
+        <div class="card-subtitle" id="ipam-insp-status">Click a cell in the grid to view details</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="ipam-insp-empty" class="muted" style="font-size:0.86rem;">
+        Inspect active hosts, view MAC/vendor/OS details, jump straight to Asset Detail, or trigger a targeted <code>/32</code> scan.
+      </div>
+      <div id="ipam-insp-details" class="hidden">
+        <div class="kv-stack">
+          <div><span class="kv-label">Status</span><div id="ipam-insp-badge" class="mt-half"></div></div>
+          <div id="ipam-insp-row-name"><span class="kv-label">Hostname / Name</span><div id="ipam-insp-name" class="kv-value"></div></div>
+          <div id="ipam-insp-row-vendor"><span class="kv-label">Vendor / Model</span><div id="ipam-insp-vendor" class="kv-value"></div></div>
+          <div id="ipam-insp-row-os"><span class="kv-label">Operating System</span><div id="ipam-insp-os" class="kv-value"></div></div>
+          <div id="ipam-insp-row-mac"><span class="kv-label">MAC Address</span><div id="ipam-insp-mac" class="kv-value mono"></div></div>
+          <div id="ipam-insp-row-seen"><span class="kv-label">Last Seen</span><div id="ipam-insp-seen" class="kv-value"></div></div>
+          <div id="ipam-insp-row-reason" class="hidden"><span class="kv-label">Reservation Reason</span><div id="ipam-insp-reason" class="kv-value"></div></div>
+        </div>
+
+        <div class="mt-2" style="display:flex;flex-direction:column;gap:0.5rem;">
+          <a id="ipam-insp-asset-link" href="#" class="btn btn-primary btn-block hidden">Open Asset Detail</a>
+          <form method="post" action="/discover" id="ipam-insp-scan-form">
+            <input type="hidden" id="ipam-insp-scan-cidr" name="cidr" value="">
+            <input type="hidden" name="capability" value="auto">
+            <input type="hidden" name="site_id" value="{{if .SelectedSite}}{{.SelectedSite}}{{else}}default{{end}}">
+            <input type="hidden" name="redirect" value="/jobs">
+            <button type="submit" class="btn btn-secondary btn-block">Scan This IP (Auto-Badger)</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+{{end}}
+{{end}}

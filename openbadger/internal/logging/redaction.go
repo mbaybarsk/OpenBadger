@@ -9,8 +9,8 @@ import (
 const redactedValue = "[REDACTED]"
 
 var redactionPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)("?(?:password|passphrase|community|token|secret|private_key|auth_password|privacy_password|authorization)"?\s*[:=]\s*")([^"]+)(")`),
-	regexp.MustCompile(`(?i)(\b(?:password|passphrase|community|token|secret|private_key|auth_password|privacy_password|authorization)\b\s*=\s*)([^\s,]+)`),
+	regexp.MustCompile(`(?i)("?(?:password|passphrase|community|token|secret|private_key|auth_password|privacy_password|authorization|client_secret|id_token|access_token|refresh_token|code_verifier)"?\s*[:=]\s*")([^"]+)(")`),
+	regexp.MustCompile(`(?i)(\b(?:password|passphrase|community|token|secret|private_key|auth_password|privacy_password|authorization|client_secret|id_token|access_token|refresh_token|code_verifier)\b\s*=\s*)([^\s,]+)`),
 	regexp.MustCompile(`(?i)(Bearer\s+)([^\s]+)`),
 }
 
@@ -50,7 +50,7 @@ func shouldRedactKey(key string) bool {
 		return false
 	}
 
-	for _, secretKey := range []string{"password", "passphrase", "community", "token", "secret", "private_key", "auth_password", "privacy_password", "authorization", "credential_encryption_key"} {
+	for _, secretKey := range []string{"password", "passphrase", "community", "token", "secret", "private_key", "auth_password", "privacy_password", "authorization", "credential_encryption_key", "client_secret", "id_token", "access_token", "refresh_token", "code_verifier"} {
 		if key == secretKey || strings.HasSuffix(key, "."+secretKey) || strings.HasSuffix(key, "_"+secretKey) {
 			return true
 		}

@@ -94,9 +94,34 @@ func TestMonolithEndToEndJobWorkerCorrelationAndWebUI(t *testing.T) {
 		}
 	}
 
+	// Unauthenticated API access must return 401
+	unauthRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/api/v1/assets", nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated GET /api/v1/assets status = %d, want 401", unauthRec.Code)
+	}
+
+	// Login to Web UI first so we have an authenticated session cookie
+	form := url.Values{"username": {"admin"}, "password": {"secret"}}
+	loginReq := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRec := httptest.NewRecorder()
+	handler.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusSeeOther {
+		t.Fatalf("POST /login status = %d, want 303", loginRec.Code)
+	}
+	cookies := loginRec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected session cookie after login")
+	}
+
 	// Check assets JSON API
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/assets", nil))
+	assetsReq := httptest.NewRequest(http.MethodGet, "/api/v1/assets", nil)
+	for _, c := range cookies {
+		assetsReq.AddCookie(c)
+	}
+	handler.ServeHTTP(rec, assetsReq)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/assets status = %d, want 200", rec.Code)
 	}
@@ -112,7 +137,11 @@ func TestMonolithEndToEndJobWorkerCorrelationAndWebUI(t *testing.T) {
 
 	// Check assets CSV export
 	csvRec := httptest.NewRecorder()
-	handler.ServeHTTP(csvRec, httptest.NewRequest(http.MethodGet, "/api/v1/assets.csv", nil))
+	csvReq := httptest.NewRequest(http.MethodGet, "/api/v1/assets.csv", nil)
+	for _, c := range cookies {
+		csvReq.AddCookie(c)
+	}
+	handler.ServeHTTP(csvRec, csvReq)
 	if csvRec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/assets.csv status = %d, want 200", csvRec.Code)
 	}
@@ -122,20 +151,6 @@ func TestMonolithEndToEndJobWorkerCorrelationAndWebUI(t *testing.T) {
 	}
 	if len(records) != 2 {
 		t.Fatalf("len(csv rows) = %d, want 2", len(records))
-	}
-
-	// Login to Web UI and check Overview, Jobs, Schedules, Assets, Asset Detail
-	form := url.Values{"username": {"admin"}, "password": {"secret"}}
-	loginReq := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
-	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	loginRec := httptest.NewRecorder()
-	handler.ServeHTTP(loginRec, loginReq)
-	if loginRec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /login status = %d, want 303", loginRec.Code)
-	}
-	cookies := loginRec.Result().Cookies()
-	if len(cookies) == 0 {
-		t.Fatal("expected session cookie after login")
 	}
 
 	for _, page := range []string{"/", "/jobs", "/schedules", "/assets", "/assets/" + assetsResp.Assets[0].Asset.ID} {

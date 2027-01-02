@@ -60,6 +60,7 @@ type Identifiers struct {
 	SNMPEngineID           string   `json:"snmp_engine_id,omitempty"`
 	SSHHostKeyFingerprints []string `json:"ssh_host_key_fingerprints,omitempty"`
 	MachineID              string   `json:"machine_id,omitempty"`
+	ADObjectGUID           string   `json:"ad_object_guid,omitempty"`
 }
 
 type Addresses struct {

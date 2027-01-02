@@ -1,0 +1,1355 @@
+{{define "content"}}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Settings</h1>
+    <p class="page-subtitle">Manage saved targets, encrypted scan credentials, and reusable scan profiles.</p>
+  </div>
+</div>
+
+<div class="tabs" role="tablist">
+  <button type="button" class="tab-btn active" data-tab-btn="subnets">Saved Targets ({{len .TargetRanges}})</button>
+  <button type="button" class="tab-btn" data-tab-btn="credentials">Credentials ({{len .Credentials}})</button>
+  <button type="button" class="tab-btn" data-tab-btn="profiles">Scan Profiles ({{len .ScanProfiles}})</button>
+  <button type="button" class="tab-btn" data-tab-btn="notifications">Notifications ({{len .NotificationChannels}})</button>
+  <button type="button" class="tab-btn" data-tab-btn="sites">Sites / Groups ({{len .Sites}})</button>
+  <button type="button" class="tab-btn" data-tab-btn="auth">SSO &amp; Accounts</button>
+  <button type="button" class="tab-btn" data-tab-btn="security">Security &amp; Integrations</button>
+</div>
+
+<!-- Tab 1: Saved Targets -->
+<div class="tab-panel active" data-tab-panel="subnets">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Add Target</h3>
+        <div class="card-subtitle">Save office VLANs, subnets, IP ranges, or hosts so you can scan them in one click.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      {{if .DetectedSubnets}}
+      <div class="subnet-chips">
+        <span class="subnet-chips-label">Detected on this host:</span>
+        {{range .DetectedSubnets}}
+          <button type="button" class="subnet-chip" data-fill-cidr="{{.CIDR}}" data-target-input="#settings-cidr">
+            <span class="mono">{{.CIDR}}</span>
+            <span class="chip-meta">{{.InterfaceName}}</span>
+          </button>
+        {{end}}
+      </div>
+      {{end}}
+      <form method="post" action="/settings/target-ranges">
+        <div class="form-row">
+          {{if gt (len .Sites) 1}}
+          <div class="field" style="max-width:180px;">
+            <label for="settings-range-site">Site / Group</label>
+            <select id="settings-range-site" name="site_id">
+              {{range .Sites}}
+                <option value="{{.ID}}">{{.Name}}</option>
+              {{end}}
+            </select>
+          </div>
+          {{end}}
+          <div class="field">
+            <label for="settings-range-name">Target Name</label>
+            <input id="settings-range-name" type="text" name="name" placeholder="e.g. Main Office LAN" required>
+          </div>
+          <div class="field">
+            <label for="settings-cidr">Target (CIDR, Range, or IP)</label>
+            <input id="settings-cidr" type="text" name="cidr" placeholder="192.168.1.0/24, 192.168.1.10-50, or 192.168.1.50" required>
+          </div>
+          <div class="field">
+            <label for="settings-exclusions">Exclusions (optional)</label>
+            <input id="settings-exclusions" type="text" name="exclusions" placeholder="192.168.1.1, 192.168.1.254">
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-block" style="height:37px;">Save Target</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="table-wrap">
+      {{if .TargetRanges}}
+      <table>
+        <thead>
+          <tr><th>Name</th><th>CIDR</th><th>Exclusions</th><th>Created</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .TargetRanges}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td class="mono" style="font-weight:600;">{{.CIDR}}</td>
+            <td class="mono muted">{{join .Exclusions ", "}}</td>
+            <td class="muted">{{relativeTime .CreatedAt}}</td>
+            <td class="text-right" style="white-space:nowrap;">
+              <form method="post" action="/discover" class="inline-form">
+                <input type="hidden" name="redirect" value="/jobs">
+                <input type="hidden" name="cidr" value="{{.CIDR}}">
+                <input type="hidden" name="exclusions" value="{{join .Exclusions ", "}}">
+                <input type="hidden" name="capability" value="icmp">
+                <button type="submit" class="btn btn-primary btn-sm">Scan Now</button>
+              </form>
+              <form method="post" action="/settings/target-ranges/delete" class="inline-form" onsubmit="return confirm('Remove this saved target?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No saved targets yet</h3>
+        <p>Add your targets above to reuse them in one-click scans and schedules.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<!-- Tab 2: Credentials -->
+<div class="tab-panel" data-tab-panel="credentials">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Add Encrypted Credential Profile</h3>
+        <div class="card-subtitle">Secrets are encrypted at rest and never displayed back in the UI.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/settings/credentials">
+        <div class="form-grid">
+          <div class="field">
+            <label for="cred-name">Profile Name</label>
+            <input id="cred-name" type="text" name="name" placeholder="e.g. Office Switches SNMP" required>
+          </div>
+          <div class="field">
+            <label for="cred-protocol-select">Protocol</label>
+            <select id="cred-protocol-select" name="protocol">
+              <option value="snmp">SNMP (Switches, Routers, Printers)</option>
+              <option value="smb">SMB (Windows — Port 445, no WinRM needed)</option>
+              <option value="ssh">SSH (Linux, macOS, Network Appliances)</option>
+              <option value="winrm">WinRM (Windows Servers &amp; Workstations)</option>
+              <option value="ad">Active Directory (LDAP / LDAPS)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- SNMP Fields -->
+        <div data-cred-section="snmp" class="mt-2">
+          <div class="form-grid">
+            <div class="field">
+              <label for="snmp-version-select">SNMP Version</label>
+              <select id="snmp-version-select" name="snmp_version">
+                <option value="v2c">SNMP v2c</option>
+                <option value="v3">SNMP v3</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="snmp-port">Port</label>
+              <input id="snmp-port" type="number" name="snmp_port" placeholder="161">
+            </div>
+            <div class="field" data-snmp-ver="v2c">
+              <label for="snmp-community">Community String</label>
+              <input id="snmp-community" type="password" name="snmp_community" placeholder="public">
+            </div>
+          </div>
+
+          <div data-snmp-ver="v3" class="form-grid mt-2 hidden">
+            <div class="field">
+              <label for="snmp-user">SNMPv3 Username</label>
+              <input id="snmp-user" type="text" name="snmp_username" placeholder="snmpuser">
+            </div>
+            <div class="field">
+              <label for="snmp-auth-proto">Auth Protocol</label>
+              <select id="snmp-auth-proto" name="snmp_auth_protocol">
+                <option value="">None</option>
+                <option value="sha256">SHA-256</option>
+                <option value="sha">SHA-1</option>
+                <option value="md5">MD5</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="snmp-auth-pass">Auth Password</label>
+              <input id="snmp-auth-pass" type="password" name="snmp_auth_password">
+            </div>
+            <div class="field">
+              <label for="snmp-priv-proto">Privacy Protocol</label>
+              <select id="snmp-priv-proto" name="snmp_privacy_protocol">
+                <option value="">None</option>
+                <option value="aes">AES-128</option>
+                <option value="aes256">AES-256</option>
+                <option value="des">DES</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="snmp-priv-pass">Privacy Password</label>
+              <input id="snmp-priv-pass" type="password" name="snmp_privacy_password">
+            </div>
+          </div>
+        </div>
+
+        <!-- SSH Fields -->
+        <div data-cred-section="ssh" class="mt-2 hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ssh-user">SSH Username</label>
+              <input id="ssh-user" type="text" name="ssh_username" placeholder="inventory">
+            </div>
+            <div class="field">
+              <label for="ssh-port">Port</label>
+              <input id="ssh-port" type="number" name="ssh_port" placeholder="22">
+            </div>
+            <div class="field">
+              <label for="ssh-pass">Password (or leave blank for key)</label>
+              <input id="ssh-pass" type="password" name="ssh_password">
+            </div>
+          </div>
+          <div class="form-grid mt-2">
+            <div class="field" style="grid-column: span 2;">
+              <label for="ssh-key">Private Key PEM (optional)</label>
+              <textarea id="ssh-key" name="ssh_private_key" rows="3" class="mono" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+            </div>
+            <div class="field">
+              <label for="ssh-passphrase">Key Passphrase (optional)</label>
+              <input id="ssh-passphrase" type="password" name="ssh_passphrase">
+            </div>
+          </div>
+        </div>
+
+        <!-- WinRM Fields -->
+        <div data-cred-section="winrm" class="mt-2 hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="winrm-user">Windows Username</label>
+              <input id="winrm-user" type="text" name="winrm_username" placeholder="DOMAIN\inventory">
+            </div>
+            <div class="field">
+              <label for="winrm-pass">Password</label>
+              <input id="winrm-pass" type="password" name="winrm_password">
+            </div>
+            <div class="field">
+              <label for="winrm-transport">Transport</label>
+              <select id="winrm-transport" name="winrm_transport">
+                <option value="http">HTTP (Port 5985 — WinRM default)</option>
+                <option value="https">HTTPS (Port 5986 — TLS)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="winrm-port">Port (optional)</label>
+              <input id="winrm-port" type="number" name="winrm_port" placeholder="5985 or 5986">
+            </div>
+          </div>
+          <div class="mt-1">
+            <label class="checkbox-row">
+              <input type="checkbox" name="winrm_insecure_tls" value="1">
+              <span>Allow self-signed TLS certificate (for HTTPS 5986)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- SMB Fields -->
+        <div data-cred-section="smb" class="mt-2 hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="smb-user">Windows Username</label>
+              <input id="smb-user" type="text" name="smb_username" placeholder="Administrator or DOMAIN\user">
+            </div>
+            <div class="field">
+              <label for="smb-pass">Password</label>
+              <input id="smb-pass" type="password" name="smb_password">
+            </div>
+            <div class="field">
+              <label for="smb-domain">Domain / Workgroup (optional)</label>
+              <input id="smb-domain" type="text" name="smb_domain" placeholder="CORP or leave blank">
+            </div>
+            <div class="field">
+              <label for="smb-port">Port (optional)</label>
+              <input id="smb-port" type="number" name="smb_port" placeholder="445">
+            </div>
+          </div>
+          <div class="field-hint mt-1">Windows credentials are shared across both SMB (Port 445) and WinRM. SMB discovery also works with zero credentials (unauthenticated NTLM banner).</div>
+        </div>
+
+        <!-- Active Directory (LDAP) Fields -->
+        <div data-cred-section="ad" class="mt-2 hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="ad-user">Bind Username / DN</label>
+              <input id="ad-user" type="text" name="ad_username" placeholder="svc-openbadger@corp.local or CORP\svc-openbadger">
+            </div>
+            <div class="field">
+              <label for="ad-pass">Password</label>
+              <input id="ad-pass" type="password" name="ad_password">
+            </div>
+            <div class="field">
+              <label for="ad-security">Security / Transport</label>
+              <select id="ad-security" name="ad_security">
+                <option value="ldaps">LDAPS (Port 636 — Recommended)</option>
+                <option value="starttls">StartTLS (Port 389)</option>
+                <option value="none">LDAP Plain (Port 389)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ad-port">Port (optional)</label>
+              <input id="ad-port" type="number" name="ad_port" placeholder="636 or 389">
+            </div>
+          </div>
+          <div class="form-grid mt-2">
+            <div class="field">
+              <label for="ad-server">Default Domain Controller (optional)</label>
+              <input id="ad-server" type="text" name="ad_server" placeholder="dc01.corp.local or 10.0.0.10">
+            </div>
+            <div class="field">
+              <label for="ad-basedn">Base DN (optional)</label>
+              <input id="ad-basedn" type="text" name="ad_base_dn" placeholder="Leave blank to auto-detect via RootDSE">
+            </div>
+          </div>
+          <div class="mt-1">
+            <label class="checkbox-row">
+              <input type="checkbox" name="ad_insecure_tls" value="1">
+              <span>Allow self-signed TLS certificate (for LDAPS / StartTLS)</span>
+            </label>
+          </div>
+          <div class="field-hint mt-1">A read-only Domain User account is sufficient to query AD computer objects. Leave Default DC blank to specify it per scan.</div>
+        </div>
+
+        <div class="mt-2" style="padding-top:0.75rem;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+          <div>
+            <input type="hidden" name="use_in_auto_present" value="1">
+            <label class="checkbox-row">
+              <input type="checkbox" name="use_in_auto" value="1" checked>
+              <span>Use in Auto-Badger scans (automatically try this credential during full smart scans)</span>
+            </label>
+          </div>
+          <button type="submit" class="btn btn-primary">Encrypt &amp; Save Credential</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="table-wrap">
+      {{if .Credentials}}
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Protocol</th><th>Auto-Badger</th><th>Details</th><th>Created</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .Credentials}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td><span class="badge badge-primary">{{upper .Protocol}}</span></td>
+            <td>
+              <form method="post" action="/settings/credentials/toggle-auto" class="inline-form">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="use_in_auto" value="{{if .UseInAuto}}0{{else}}1{{end}}">
+                <button type="submit" class="btn {{if .UseInAuto}}btn-secondary{{else}}btn-ghost{{end}} btn-sm" title="Click to toggle whether Auto-Badger tries this credential automatically">
+                  {{if .UseInAuto}}Enabled{{else}}Disabled{{end}}
+                </button>
+              </form>
+            </td>
+            <td class="muted">
+              {{if .SNMP}}SNMP {{.SNMP.Version}}{{if .SNMP.Username}} · {{.SNMP.Username}}{{end}}{{end}}
+              {{if .SSH}}User: {{.SSH.Username}}{{end}}
+              {{if .WinRM}}{{winrmSummary .WinRM}}{{end}}
+              {{if .SMB}}User: {{.SMB.Username}}{{if .SMB.Domain}} ({{.SMB.Domain}}){{end}} · TCP :{{if .SMB.Port}}{{.SMB.Port}}{{else}}445{{end}}{{end}}
+              {{if .AD}}{{adSummary .AD}}{{end}}
+            </td>
+            <td class="muted">{{relativeTime .CreatedAt}}</td>
+            <td class="text-right">
+              <form method="post" action="/settings/credentials/delete" class="inline-form" onsubmit="return confirm('Delete this credential profile?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No credential profiles saved</h3>
+        <p>ICMP ping discovery requires no credentials. Add SNMP, SSH, or WinRM credentials when you want deeper hardware and OS inventory.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  {{if .Credentials}}
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Test Credential Connection</h3>
+        <div class="card-subtitle">Verify a saved credential against a single host IP (5s timeout) before running a full target scan.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form id="cred-test-form" method="post" action="/settings/credentials/test">
+        <div class="form-row">
+          <div class="field">
+            <label for="cred-test-select">Credential Profile</label>
+            <select id="cred-test-select" name="credential_profile_id" required>
+              {{range .Credentials}}
+                <option value="{{.ID}}">{{.Name}} ({{upper .Protocol}})</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label for="cred-test-ip">Target Host IP or Hostname</label>
+            <input id="cred-test-ip" type="text" name="target_ip" placeholder="e.g. 192.168.1.1 or dc01.corp.local" required>
+          </div>
+          <div class="field" style="max-width:190px;">
+            <label for="cred-test-proto">Test Via</label>
+            <select id="cred-test-proto" name="protocol">
+              <option value="">Credential Default</option>
+              <option value="smb">SMB (Port 445)</option>
+              <option value="winrm">WinRM (5985/5986)</option>
+              <option value="ad">Active Directory (LDAP)</option>
+            </select>
+          </div>
+          <div>
+            <button id="cred-test-btn" type="submit" class="btn btn-secondary btn-block" style="height:37px;">Test Connection</button>
+          </div>
+        </div>
+      </form>
+      <div id="cred-test-result" class="hidden" style="margin-top:0.85rem;"></div>
+    </div>
+  </section>
+  {{end}}
+</div>
+
+<!-- Tab 3: Scan Profiles -->
+<div class="tab-panel" data-tab-panel="profiles">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Create Scan Profile</h3>
+        <div class="card-subtitle">Reusable protocol, timeout, and concurrency settings for scheduled scans.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/settings/scan-profiles">
+        <div class="form-row">
+          <div class="field">
+            <label for="sp-name">Profile Name</label>
+            <input id="sp-name" type="text" name="name" placeholder="e.g. Fast Office Ping" required>
+          </div>
+          <div class="field">
+            <label for="sp-proto">Protocol</label>
+            <select id="sp-proto" name="capability" data-protocol-select>
+              <option value="auto">Auto-Badger (Full Smart Discovery)</option>
+              <option value="icmp">ICMP Ping</option>
+              <option value="arp">ARP &amp; Neighbor Table (+ DNS)</option>
+              <option value="fingerprint">TCP Port &amp; Service Fingerprint</option>
+              <option value="smb">SMB (Windows — Port 445)</option>
+              <option value="snmp">SNMP</option>
+              <option value="ssh">SSH</option>
+              <option value="winrm">WinRM</option>
+              <option value="ad">Active Directory (LDAP)</option>
+            </select>
+          </div>
+          <div class="field hidden" data-credential-wrap>
+            <label for="sp-cred">Credential</label>
+            <select id="sp-cred" name="credential_profile_id" data-credential-select>
+              <option value="">— Select credential —</option>
+              {{range .Credentials}}
+                <option value="{{.ID}}" data-proto="{{.Protocol}}">{{.Name}} ({{upper .Protocol}})</option>
+              {{end}}
+            </select>
+          </div>
+          <div class="field" style="max-width:140px;">
+            <label for="sp-timeout">Timeout (ms)</label>
+            <input id="sp-timeout" type="number" name="timeout_ms" value="1500" min="200">
+          </div>
+          <div class="field" style="max-width:130px;">
+            <label for="sp-conc">Concurrency</label>
+            <input id="sp-conc" type="number" name="concurrency" value="4" min="1" max="64">
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-block" style="height:37px;">Create Profile</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="table-wrap">
+      {{if .ScanProfiles}}
+      <table>
+        <thead>
+          <tr><th>Name</th><th>Protocol</th><th>Timeout</th><th>Concurrency</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .ScanProfiles}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td><span class="badge badge-primary">{{protocolLabel .Capability}}</span></td>
+            <td>{{.TimeoutMS}} ms</td>
+            <td>{{.Concurrency}}</td>
+            <td class="text-right">
+              <form method="post" action="/settings/scan-profiles/delete" class="inline-form" onsubmit="return confirm('Delete this scan profile?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No scan profiles yet</h3>
+        <p>Create a scan profile above, or create one automatically when setting up a schedule.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<!-- Tab 4: Sites / Groups -->
+<div class="tab-panel" data-tab-panel="sites">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Create Site / Network Group</h3>
+        <div class="card-subtitle">Organize offices, buildings, or VLANs into separate logical groups.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/settings/sites">
+        <div class="form-row">
+          <div class="field">
+            <label for="site-name">Site Name</label>
+            <input id="site-name" type="text" name="name" placeholder="e.g. Server VLAN or Branch Office" required>
+          </div>
+          <div class="field">
+            <label for="site-description">Description (optional)</label>
+            <input id="site-description" type="text" name="description" placeholder="e.g. Core infrastructure subnet">
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-block" style="height:37px;">Create Site</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="table-wrap">
+      {{if .Sites}}
+      <table>
+        <thead>
+          <tr><th>Name</th><th>ID / Slug</th><th>Description</th><th>Created</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .Sites}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td class="mono">{{.ID}}</td>
+            <td class="muted">{{if .Description}}{{.Description}}{{else}}—{{end}}</td>
+            <td class="muted">{{relativeTime .CreatedAt}}</td>
+            <td class="text-right">
+              {{if eq .ID "default"}}
+                <span class="badge badge-neutral">Built-in</span>
+              {{else}}
+                <form method="post" action="/settings/sites/delete" class="inline-form" onsubmit="return confirm('Delete this site and its associated ranges/assets?');">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+                </form>
+              {{end}}
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No sites configured</h3>
+        <p>Create a logical site above to group targets and assets.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<!-- Tab 5: Notifications & Alert Channels -->
+<div class="tab-panel" data-tab-panel="notifications">
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Add Notification Channel</h3>
+        <div class="card-subtitle">Receive instant alerts via Webhook, Slack, Discord, Microsoft Teams, or SMTP Email when devices appear or change.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/settings/notifications">
+        <div class="form-grid">
+          <div class="field">
+            <label for="notif-name">Channel Name</label>
+            <input id="notif-name" type="text" name="name" placeholder="e.g. IT Security Slack" required>
+          </div>
+          <div class="field">
+            <label for="notif-type-select">Channel Type</label>
+            <select id="notif-type-select" name="channel_type">
+              <option value="webhook">Webhook (JSON POST)</option>
+              <option value="slack">Slack Incoming Webhook</option>
+              <option value="discord">Discord Webhook</option>
+              <option value="teams">Microsoft Teams Webhook</option>
+              <option value="email">SMTP Email</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="notif-offline-hours">Critical Offline Threshold (hours)</label>
+            <input id="notif-offline-hours" type="number" name="offline_threshold_hours" value="24" min="1" max="720">
+          </div>
+        </div>
+
+        <div data-notif-section="webhook" class="form-grid mt-2">
+          <div class="field" style="grid-column: span 2;">
+            <label for="notif-webhook-url">Webhook URL</label>
+            <input id="notif-webhook-url" type="url" name="webhook_url" placeholder="https://hooks.slack.com/services/...">
+          </div>
+          <div class="field">
+            <label for="notif-secret">Optional Secret Header (X-OpenBadger-Secret)</label>
+            <input id="notif-secret" type="password" name="secret_header" placeholder="Optional shared secret">
+          </div>
+        </div>
+
+        <div data-notif-section="email" class="mt-2 hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="notif-smtp-host">SMTP Host</label>
+              <input id="notif-smtp-host" type="text" name="smtp_host" placeholder="smtp.office365.com">
+            </div>
+            <div class="field">
+              <label for="notif-smtp-port">SMTP Port</label>
+              <input id="notif-smtp-port" type="number" name="smtp_port" placeholder="587" value="587">
+            </div>
+            <div class="field">
+              <label for="notif-smtp-user">SMTP Username (optional)</label>
+              <input id="notif-smtp-user" type="text" name="smtp_username" placeholder="alerts@example.com">
+            </div>
+            <div class="field">
+              <label for="notif-smtp-pass">SMTP Password (optional)</label>
+              <input id="notif-smtp-pass" type="password" name="smtp_password">
+            </div>
+            <div class="field">
+              <label for="notif-smtp-from">From Address</label>
+              <input id="notif-smtp-from" type="email" name="smtp_from" placeholder="openbadger@example.com">
+            </div>
+            <div class="field">
+              <label for="notif-smtp-to">To Addresses (comma-separated)</label>
+              <input id="notif-smtp-to" type="text" name="smtp_to" placeholder="it-alerts@example.com, admin@example.com">
+            </div>
+          </div>
+          <div class="mt-1">
+            <label class="checkbox-row">
+              <input type="checkbox" name="smtp_use_tls" value="1">
+              <span>Use implicit TLS (port 465; STARTTLS is used automatically on port 587)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="mt-2">
+          <div style="font-size:0.82rem;font-weight:600;margin-bottom:0.4rem;">Subscribe to Events</div>
+          <div style="display:flex;flex-wrap:wrap;gap:1rem;">
+            <label class="checkbox-row"><input type="checkbox" name="events" value="new_device" checked><span>New / Unknown Device</span></label>
+            <label class="checkbox-row"><input type="checkbox" name="events" value="mac_ip_drift" checked><span>MAC / IP Drift</span></label>
+            <label class="checkbox-row"><input type="checkbox" name="events" value="ssh_host_key_changed" checked><span>SSH Host Key Changed</span></label>
+            <label class="checkbox-row"><input type="checkbox" name="events" value="critical_asset_offline" checked><span>Critical Asset Offline</span></label>
+          </div>
+        </div>
+
+        <div class="mt-2">
+          <button type="submit" class="btn btn-primary">Save Notification Channel</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="table-wrap">
+      {{if .NotificationChannels}}
+      <table>
+        <thead>
+          <tr><th>Channel</th><th>Type</th><th>Destination</th><th>Events</th><th>Delivery Status</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .NotificationChannels}}
+          <tr>
+            <td>
+              <strong>{{.Name}}</strong>
+              {{if not .Enabled}}<span class="badge badge-neutral" style="margin-left:0.35rem;">Disabled</span>{{end}}
+            </td>
+            <td><span class="badge badge-primary">{{channelTypeLabel .ChannelType}}</span></td>
+            <td class="mono muted" style="font-size:0.8rem;">{{.Summary}}</td>
+            <td>
+              <div class="tag-list">
+                {{range .Events}}<span class="tag-pill">{{eventTypeLabel .}}</span>{{end}}
+              </div>
+            </td>
+            <td>
+              {{if .LastError}}
+                <span class="badge badge-danger" title="{{.LastError}}">Error</span>
+                <div class="muted" style="font-size:0.76rem;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{.LastError}}">{{.LastError}}</div>
+              {{else if .LastSentAt}}
+                <span class="badge badge-success">Delivered</span>
+                <div class="muted" style="font-size:0.76rem;">{{relativeTimePtr .LastSentAt}}</div>
+              {{else}}
+                <span class="muted">Never sent</span>
+              {{end}}
+            </td>
+            <td class="text-right" style="white-space:nowrap;">
+              <form method="post" action="/settings/notifications/test" class="inline-form">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-secondary btn-sm">Send Test</button>
+              </form>
+              <form method="post" action="/settings/notifications/toggle" class="inline-form">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+                <button type="submit" class="btn btn-ghost btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
+              </form>
+              <form method="post" action="/settings/notifications/delete" class="inline-form" onsubmit="return confirm('Delete this notification channel?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <h3>No notification channels configured</h3>
+        <p>Add a Webhook, Slack, Discord, Teams, or SMTP Email channel above to receive rogue-device and change alerts.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<!-- Tab 6: SSO & Accounts (Authentication Methods, Local Accounts + MFA, SSO Providers) -->
+<div class="tab-panel" data-tab-panel="auth">
+  <!-- Authentication Methods Overview & Policy -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Authentication Methods</h3>
+        <div class="card-subtitle">Choose how users sign in to OpenBadger. Local accounts support TOTP MFA via Google Authenticator, Microsoft Authenticator, Authy, or 1Password.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="auth-methods-grid">
+        <div class="auth-method-card">
+          <div class="auth-method-head">
+            <div>
+              <div class="integration-title">Local Accounts</div>
+              <div class="muted" style="font-size:0.8rem;">{{len .LocalUsers}} account(s) · {{.LocalMFACount}} with MFA enabled</div>
+            </div>
+            {{if .LocalLoginEnabled}}
+              <span class="badge badge-success">Enabled</span>
+            {{else if eq .EnabledSSOCount 0}}
+              <span class="badge badge-warning">Break-glass Active</span>
+            {{else}}
+              <span class="badge badge-neutral">Disabled</span>
+            {{end}}
+          </div>
+          <form method="post" action="/settings/auth/policy" style="margin-top:0.85rem;">
+            <div style="display:flex;flex-direction:column;gap:0.55rem;">
+              <label class="checkbox-row">
+                <input type="checkbox" name="local_login_enabled" value="1" {{if .LocalLoginEnabled}}checked{{end}}>
+                <span>Allow sign-in with local username &amp; password</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" name="require_local_mfa" value="1" {{if .RequireLocalMFA}}checked{{end}}>
+                <span>Require Authenticator MFA for all local accounts</span>
+              </label>
+            </div>
+            <div class="mt-2">
+              <button type="submit" class="btn btn-primary btn-sm">Save Policy</button>
+              {{if eq .EnabledSSOCount 0}}
+                <span class="muted" style="font-size:0.78rem;margin-left:0.5rem;">Enable an SSO provider before disabling local login.</span>
+              {{end}}
+            </div>
+          </form>
+        </div>
+
+        <div class="auth-method-card">
+          <div class="auth-method-head">
+            <div>
+              <div class="integration-title">Single Sign-On (SSO)</div>
+              <div class="muted" style="font-size:0.8rem;">Entra ID, Google Workspace, Okta, Keycloak, Auth0, Authentik, GitHub, OIDC</div>
+            </div>
+            {{if gt .EnabledSSOCount 0}}
+              <span class="badge badge-success">{{.EnabledSSOCount}} Enabled</span>
+            {{else}}
+              <span class="badge badge-neutral">Not Configured</span>
+            {{end}}
+          </div>
+          <div style="margin-top:0.85rem;display:flex;flex-wrap:wrap;gap:0.4rem;">
+            {{range .SSOProviders}}
+              {{if .Enabled}}
+                <span class="badge badge-primary">{{.Name}}</span>
+              {{end}}
+            {{else}}
+              <span class="muted" style="font-size:0.82rem;">No external identity providers added yet. Configure one below.</span>
+            {{end}}
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Local Accounts & Authenticator MFA -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Local Accounts &amp; Authenticator MFA</h3>
+        <div class="card-subtitle">Manage local usernames, roles, and two-factor authentication (RFC 6238 TOTP for Google &amp; Microsoft Authenticator).</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/settings/local-users">
+        <div class="form-row">
+          <div class="field">
+            <label for="lu-username">Username</label>
+            <input id="lu-username" type="text" name="username" placeholder="jdoe" required minlength="2">
+          </div>
+          <div class="field">
+            <label for="lu-display">Display Name</label>
+            <input id="lu-display" type="text" name="display_name" placeholder="Jane Doe">
+          </div>
+          <div class="field">
+            <label for="lu-email">Email (optional)</label>
+            <input id="lu-email" type="email" name="email" placeholder="jane@example.com">
+          </div>
+          <div class="field">
+            <label for="lu-password">Password</label>
+            <input id="lu-password" type="password" name="password" placeholder="Min 8 characters" required minlength="8">
+          </div>
+          <div class="field" style="max-width:160px;">
+            <label for="lu-role">Role</label>
+            <select id="lu-role" name="role">
+              <option value="admin">Administrator</option>
+              <option value="viewer">Viewer (Read-Only)</option>
+            </select>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-block" style="height:37px;">Create Account</button>
+          </div>
+        </div>
+      </form>
+
+      <!-- Inline Authenticator MFA Enrollment Panel -->
+      <div id="mfa-enroll-panel" class="mfa-enroll-box hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:0.85rem;">
+          <div>
+            <div class="integration-title">Enroll Authenticator MFA for <span id="mfa-enroll-username"></span></div>
+            <div class="muted" style="font-size:0.8rem;">Scan with <strong>Google Authenticator</strong>, <strong>Microsoft Authenticator</strong>, Authy, or 1Password.</div>
+          </div>
+          <button type="button" id="mfa-enroll-close" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+
+        <div id="mfa-enroll-step-scan" class="mfa-enroll-layout">
+          <div class="mfa-qr-wrap">
+            <img id="mfa-qr-img" src="" alt="Authenticator QR Code" class="mfa-qr-img" width="190" height="190">
+          </div>
+          <div style="flex:1;min-width:240px;">
+            <div class="sso-callback-box">
+              <span class="sso-callback-label">Manual Setup Key:</span>
+              <code id="mfa-secret-key" class="mono mfa-secret-key"></code>
+              <button type="button" id="mfa-secret-copy" class="btn btn-secondary btn-sm">Copy</button>
+            </div>
+            <form id="mfa-confirm-form" style="margin-top:0.9rem;">
+              <input type="hidden" id="mfa-confirm-userid" name="id" value="">
+              <div class="form-row">
+                <div class="field" style="max-width:210px;">
+                  <label for="mfa-confirm-code">6-Digit Code from App</label>
+                  <input id="mfa-confirm-code" type="text" name="code" inputmode="numeric" placeholder="123456" autocomplete="one-time-code" required>
+                </div>
+                <div>
+                  <button type="submit" id="mfa-confirm-btn" class="btn btn-primary" style="height:37px;">Verify &amp; Enable MFA</button>
+                </div>
+              </div>
+            </form>
+            <div id="mfa-confirm-error" class="alert alert-danger hidden" style="margin-top:0.75rem;margin-bottom:0;"></div>
+          </div>
+        </div>
+
+        <div id="mfa-enroll-step-recovery" class="hidden">
+          <div class="alert alert-success" style="margin-bottom:0.75rem;">
+            <span>Authenticator MFA is now active! Save these one-time recovery codes — they will not be shown again.</span>
+          </div>
+          <div id="mfa-recovery-codes" class="recovery-codes-grid"></div>
+          <div style="display:flex;gap:0.5rem;margin-top:0.85rem;">
+            <button type="button" id="mfa-recovery-copy" class="btn btn-secondary btn-sm">Copy All Codes</button>
+            <button type="button" id="mfa-recovery-done" class="btn btn-primary btn-sm">Done (Refresh)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      {{if .LocalUsers}}
+      <table>
+        <thead>
+          <tr><th>Account</th><th>Email</th><th>Role</th><th>MFA</th><th>Last Login</th><th>Status</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .LocalUsers}}
+          <tr>
+            <td>
+              <strong>{{.DisplayName}}</strong>
+              <div class="mono muted" style="font-size:0.76rem;">{{.Username}}</div>
+            </td>
+            <td class="muted">{{if .Email}}{{.Email}}{{else}}—{{end}}</td>
+            <td>
+              {{if eq .Role "admin"}}
+                <span class="badge badge-primary">Admin</span>
+              {{else}}
+                <span class="badge badge-neutral">Viewer</span>
+              {{end}}
+            </td>
+            <td>
+              {{if .MFAEnabled}}
+                <span class="badge badge-success">Authenticator Active</span>
+                <div class="muted" style="font-size:0.74rem;">{{.RecoveryCodesRemaining}} recovery code(s) left</div>
+              {{else}}
+                <span class="badge badge-warning">Not Set</span>
+              {{end}}
+            </td>
+            <td class="muted">{{relativeTimePtr .LastLoginAt}}</td>
+            <td>
+              {{if .Enabled}}
+                <span class="badge badge-success">Active</span>
+              {{else}}
+                <span class="badge badge-neutral">Disabled</span>
+              {{end}}
+            </td>
+            <td class="text-right" style="white-space:nowrap;">
+              {{if .MFAEnabled}}
+                <form method="post" action="/settings/local-users/mfa/disable" class="inline-form" onsubmit="return confirm('Disable Authenticator MFA for this account?');">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="btn btn-secondary btn-sm">Disable MFA</button>
+                </form>
+              {{else}}
+                <button type="button" class="btn btn-secondary btn-sm mfa-setup-btn" data-mfa-user-id="{{.ID}}" data-mfa-username="{{.Username}}">Setup MFA</button>
+              {{end}}
+              <button type="button" class="btn btn-ghost btn-sm local-pw-toggle-btn" data-pw-target="pw-reset-{{.ID}}">Password</button>
+              <form method="post" action="/settings/local-users/toggle" class="inline-form">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+                <button type="submit" class="btn btn-ghost btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
+              </form>
+              <form method="post" action="/settings/local-users/delete" class="inline-form" onsubmit="return confirm('Delete this local account?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+          <tr id="pw-reset-{{.ID}}" class="hidden">
+            <td colspan="7" style="background:var(--surface-subtle);">
+              <form method="post" action="/settings/local-users/password" class="form-row" style="max-width:480px;margin:0.25rem 0;">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <div class="field">
+                  <label>New password for <strong>{{.Username}}</strong></label>
+                  <input type="password" name="password" placeholder="Min 8 characters" required minlength="8">
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary btn-sm" style="height:37px;">Update Password</button>
+                </div>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state" style="padding:1.5rem;">
+        <p class="mb-0">No local accounts found in the database.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  <!-- Single Sign-On (Entra ID & OIDC / OAuth2) -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Single Sign-On (Entra ID &amp; OIDC / OAuth2)</h3>
+        <div class="card-subtitle">Allow users to sign in with Microsoft Entra ID, Google Workspace, Okta, Keycloak, Auth0, Authentik, GitHub, or any OpenID Connect provider. Client secrets are encrypted at rest with AES-256-GCM.</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <form id="sso-create-form" method="post" action="/settings/sso">
+        <input type="hidden" name="enabled_present" value="1">
+        <div class="form-grid">
+          <div class="field">
+            <label for="sso-provider-type">Identity Provider</label>
+            <select id="sso-provider-type" name="provider_type">
+              <option value="entra">Microsoft Entra ID (Azure AD)</option>
+              <option value="google">Google Workspace</option>
+              <option value="okta">Okta</option>
+              <option value="keycloak">Keycloak</option>
+              <option value="auth0">Auth0</option>
+              <option value="authentik">Authentik</option>
+              <option value="github">GitHub (OAuth 2.0)</option>
+              <option value="oidc">Generic OpenID Connect (OIDC)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="sso-name">Display Name</label>
+            <input id="sso-name" type="text" name="name" placeholder="Microsoft Entra ID" required>
+          </div>
+          <div class="field">
+            <label for="sso-slug">URL Slug</label>
+            <input id="sso-slug" type="text" name="slug" placeholder="entra" pattern="[a-z0-9-]+" title="Lowercase letters, numbers, and hyphens only">
+          </div>
+        </div>
+
+        <div id="sso-hint-box" class="sso-hint-box mt-2">
+          In <strong>Microsoft Entra ID</strong> → App registrations → New registration, add the Redirect URI below as a <strong>Web</strong> platform redirect URI, then create a Client Secret under Certificates &amp; secrets.
+        </div>
+
+        <div class="sso-callback-box mt-2">
+          <span class="sso-callback-label">Redirect / Callback URI:</span>
+          <code id="sso-callback-preview" class="mono" data-base-url="{{.CallbackBaseURL}}">{{.CallbackBaseURL}}/auth/sso/entra/callback</code>
+          <button type="button" id="sso-callback-copy-btn" class="btn btn-secondary btn-sm">Copy</button>
+        </div>
+
+        <div class="form-grid mt-2">
+          <div class="field" id="sso-tenant-wrap">
+            <label for="sso-tenant-id">Tenant ID (Entra ID)</label>
+            <input id="sso-tenant-id" type="text" name="tenant_id" placeholder="00000000-0000-0000-0000-000000000000">
+          </div>
+          <div class="field" id="sso-issuer-wrap">
+            <label for="sso-issuer-url">Issuer URL (optional for Entra ID / Google)</label>
+            <input id="sso-issuer-url" type="url" name="issuer_url" placeholder="https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0">
+          </div>
+          <div class="field">
+            <label for="sso-client-id">Client ID</label>
+            <input id="sso-client-id" type="text" name="client_id" placeholder="Application (client) ID" required>
+          </div>
+          <div class="field">
+            <label for="sso-client-secret">Client Secret</label>
+            <input id="sso-client-secret" type="password" name="client_secret" placeholder="Encrypted at rest (optional for PKCE public clients)">
+          </div>
+          <div class="field">
+            <label for="sso-scopes">Scopes (comma-separated, optional)</label>
+            <input id="sso-scopes" type="text" name="scopes" placeholder="openid, profile, email">
+          </div>
+          <div class="field">
+            <label for="sso-groups-claim">Groups Claim Name</label>
+            <input id="sso-groups-claim" type="text" name="groups_claim" value="groups" placeholder="groups">
+          </div>
+        </div>
+
+        <div class="form-grid mt-2">
+          <div class="field">
+            <label for="sso-allowed-domains">Allowed Domains (comma-separated)</label>
+            <input id="sso-allowed-domains" type="text" name="allowed_domains" placeholder="corp.example.com">
+          </div>
+          <div class="field">
+            <label for="sso-allowed-emails">Allowed Emails (comma-separated)</label>
+            <input id="sso-allowed-emails" type="text" name="allowed_emails" placeholder="admin@example.com">
+          </div>
+          <div class="field">
+            <label for="sso-allowed-groups">Allowed Groups / Orgs (comma-separated)</label>
+            <input id="sso-allowed-groups" type="text" name="allowed_groups" placeholder="IT-Network-Admins or group UUID">
+          </div>
+          <div class="field">
+            <label for="sso-admin-groups">Admin Groups (RBAC — others become Viewers)</label>
+            <input id="sso-admin-groups" type="text" name="admin_groups" placeholder="OpenBadger-Admins">
+          </div>
+          <div class="field">
+            <label for="sso-default-role">Default Role (when Admin Groups empty)</label>
+            <select id="sso-default-role" name="default_role">
+              <option value="admin">Administrator (Full Access)</option>
+              <option value="viewer">Viewer (Read-Only)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mt-2" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+          <label class="checkbox-row">
+            <input type="checkbox" name="enabled" value="1" checked>
+            <span>Enable provider immediately on login page</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Encrypt &amp; Save SSO Provider</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="table-wrap">
+      {{if .SSOProviders}}
+      <table>
+        <thead>
+          <tr><th>Provider</th><th>Type</th><th>Issuer / Tenant</th><th>Access Policy</th><th>Callback URI</th><th>Status</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .SSOProviders}}
+          <tr>
+            <td>
+              <strong>{{.Name}}</strong>
+              <div class="mono muted" style="font-size:0.76rem;">/{{.Slug}}</div>
+            </td>
+            <td><span class="badge badge-primary">{{ssoProviderLabel .ProviderType}}</span></td>
+            <td class="mono muted" style="font-size:0.78rem;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{.IssuerURL}}">
+              {{if .TenantID}}Tenant: {{.TenantID}}{{else}}{{.IssuerURL}}{{end}}
+            </td>
+            <td style="font-size:0.78rem;">
+              {{if .AllowedDomains}}<div>Domains: {{join .AllowedDomains ", "}}</div>{{end}}
+              {{if .AllowedEmails}}<div>Emails: {{len .AllowedEmails}} listed</div>{{end}}
+              {{if .AllowedGroups}}<div>Groups: {{len .AllowedGroups}} listed</div>{{end}}
+              {{if .AdminGroups}}<div>Admin groups: {{len .AdminGroups}} (else viewer)</div>{{else}}<div class="muted">Default role: {{.DefaultRole}}</div>{{end}}
+            </td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn btn-ghost btn-sm copy-btn" data-copy-text="{{$.CallbackBaseURL}}/auth/sso/{{.Slug}}/callback" title="{{$.CallbackBaseURL}}/auth/sso/{{.Slug}}/callback">Copy URI</button>
+            </td>
+            <td>
+              {{if .ManagedByEnv}}<span class="badge badge-info">Env</span>{{end}}
+              {{if .Enabled}}
+                <span class="badge badge-success">Enabled</span>
+              {{else}}
+                <span class="badge badge-neutral">Disabled</span>
+              {{end}}
+            </td>
+            <td class="text-right" style="white-space:nowrap;">
+              <button type="button" class="btn btn-secondary btn-sm sso-test-btn" data-sso-test-id="{{.ID}}">Test Discovery</button>
+              {{if not .ManagedByEnv}}
+              <form method="post" action="/settings/sso/toggle" class="inline-form">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="enabled" value="{{if .Enabled}}0{{else}}1{{end}}">
+                <button type="submit" class="btn btn-ghost btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
+              </form>
+              <form method="post" action="/settings/sso/delete" class="inline-form" onsubmit="return confirm('Delete this SSO provider?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+              {{end}}
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      <div id="sso-test-result" class="hidden" style="padding:0 1.25rem 1rem;"></div>
+      {{else}}
+      <div class="empty-state" style="padding:1.5rem;">
+        <p class="mb-0">No SSO providers configured yet. Add Microsoft Entra ID, Google Workspace, Okta, Keycloak, or any OIDC provider above.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<!-- Tab 7: Security & Integrations -->
+<div class="tab-panel" data-tab-panel="security">
+  <!-- API Bearer Tokens -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">API Bearer Tokens</h3>
+        <div class="card-subtitle">Authenticate external integrations against <code>/api/v1/*</code>, <code>/mcp</code>, <code>/metrics</code>, and admin endpoints using <code>Authorization: Bearer &lt;token&gt;</code> or <code>X-API-Key</code>.</div>
+      </div>
+      <div style="display:flex;gap:0.4rem;align-items:center;">
+        <span class="badge badge-success">/api/v1/* Protected</span>
+        {{if .DebugEnabled}}
+          <span class="badge badge-warning">/debug/* Admin Gated</span>
+        {{else}}
+          <span class="badge badge-neutral">/debug/* Disabled</span>
+        {{end}}
+      </div>
+    </div>
+    <div class="card-body">
+      <form id="api-token-create-form" method="post" action="/settings/api-tokens">
+        <div class="form-row">
+          <div class="field">
+            <label for="token-name">Token Name</label>
+            <input id="token-name" type="text" name="name" placeholder="e.g. Prometheus Scraper or Ansible CI" required>
+          </div>
+          <div class="field" style="max-width:240px;">
+            <label for="token-scope">Scope</label>
+            <select id="token-scope" name="scope">
+              <option value="read">Read-only API + Metrics</option>
+              <option value="metrics">Metrics Only (/metrics)</option>
+              <option value="admin">Admin (+ Debug &amp; Backup)</option>
+            </select>
+          </div>
+          <div class="field" style="max-width:170px;">
+            <label for="token-expires">Expiration</label>
+            <select id="token-expires" name="expires_days">
+              <option value="0">Never</option>
+              <option value="30">30 days</option>
+              <option value="90" selected>90 days</option>
+              <option value="365">365 days</option>
+            </select>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-block" style="height:37px;">Generate Token</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="api-token-reveal" class="token-reveal-box hidden">
+        <div style="font-size:0.82rem;font-weight:600;margin-bottom:0.35rem;">Copy your new API token now — it will not be shown again:</div>
+        <div style="display:flex;gap:0.5rem;align-items:center;">
+          <code id="api-token-value" class="mono" style="flex:1;padding:0.45rem 0.65rem;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);word-break:break-all;"></code>
+          <button type="button" id="api-token-copy-btn" class="btn btn-primary btn-sm">Copy</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      {{if .APITokens}}
+      <table id="api-tokens-table">
+        <thead>
+          <tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Last Used</th><th>Expires</th><th>Status</th><th class="text-right">Actions</th></tr>
+        </thead>
+        <tbody>
+        {{range .APITokens}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td class="mono muted">{{.TokenPrefix}}</td>
+            <td>
+              <div class="tag-list">{{range .Scopes}}<span class="tag-pill">{{.}}</span>{{end}}</div>
+            </td>
+            <td class="muted">{{relativeTimePtr .LastUsedAt}}</td>
+            <td class="muted">{{if .ExpiresAt}}{{formatTimePtr .ExpiresAt}}{{else}}Never{{end}}</td>
+            <td>
+              {{if .RevokedAt}}
+                <span class="badge badge-danger">Revoked</span>
+              {{else}}
+                <span class="badge badge-success">Active</span>
+              {{end}}
+            </td>
+            <td class="text-right" style="white-space:nowrap;">
+              {{if not .RevokedAt}}
+              <form method="post" action="/settings/api-tokens/revoke" class="inline-form" onsubmit="return confirm('Revoke this API token immediately?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-secondary btn-sm">Revoke</button>
+              </form>
+              {{end}}
+              <form method="post" action="/settings/api-tokens/delete" class="inline-form" onsubmit="return confirm('Delete this API token record?');">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="btn btn-danger-ghost btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state" id="api-tokens-empty" style="padding:1.5rem;">
+        <p class="mb-0">No API tokens created yet. Generate one above for Prometheus, Ansible, NetBox, or custom scripts.</p>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  <!-- Database Backup -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">SQLite Database Backup</h3>
+        <div class="card-subtitle">Creates a consistent, atomic snapshot using SQLite <code>VACUUM INTO</code> without stopping discovery jobs.</div>
+      </div>
+      <a href="/settings/backup/download" class="btn btn-primary">Download SQLite Backup (.db)</a>
+    </div>
+    <div class="card-body">
+      <div class="kv-grid">
+        <div class="kv-item">
+          <div class="kv-label">Database Path</div>
+          <div class="kv-value mono">{{if .DatabaseInfo.Path}}{{.DatabaseInfo.Path}}{{else}}—{{end}}</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">Current Size (incl. WAL)</div>
+          <div class="kv-value">{{if .DatabaseInfo.SizeHuman}}{{.DatabaseInfo.SizeHuman}}{{else}}—{{end}}</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">Journal Mode</div>
+          <div class="kv-value"><span class="badge badge-info">{{if .DatabaseInfo.IsMemory}}Memory{{else}}WAL{{end}}</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Integrations & Exports -->
+  <section class="card">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Integrations &amp; Export Endpoints</h3>
+        <div class="card-subtitle">Direct downloads and automation snippets for monitoring and CMDB tools</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="grid-2">
+        <div class="integration-box">
+          <div class="integration-title">Ansible Dynamic Inventory</div>
+          <p class="muted" style="font-size:0.82rem;margin:0.25rem 0 0.75rem;">Groups hosts by site, device type, OS, lifecycle status, and tags with <code>_meta.hostvars</code>.</p>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.65rem;">
+            <a href="/api/v1/exports/ansible" class="btn btn-secondary btn-sm" target="_blank" rel="noopener">View / Download JSON</a>
+          </div>
+          <pre class="code-snippet">curl -H "Authorization: Bearer $OPENBADGER_TOKEN" \
+  http://127.0.0.1:8080/api/v1/exports/ansible</pre>
+        </div>
+
+        <div class="integration-box">
+          <div class="integration-title">NetBox Device Import CSV</div>
+          <p class="muted" style="font-size:0.82rem;margin:0.25rem 0 0.75rem;">Ready for NetBox bulk device import (manufacturer, device type, role, primary IPv4, MAC, platform).</p>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.65rem;">
+            <a href="/api/v1/exports/netbox.csv" class="btn btn-secondary btn-sm">Download NetBox CSV</a>
+          </div>
+          <pre class="code-snippet">curl -H "Authorization: Bearer $OPENBADGER_TOKEN" \
+  -o netbox-devices.csv \
+  http://127.0.0.1:8080/api/v1/exports/netbox.csv</pre>
+        </div>
+      </div>
+
+      <div class="integration-box mt-2">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+          <div class="integration-title">AI Assistants (MCP Server — <code>/mcp</code>)</div>
+          <span class="badge badge-success">Streamable HTTP + stdio</span>
+        </div>
+        <p class="muted" style="font-size:0.82rem;margin:0.25rem 0 0.65rem;">Connect Claude, Codex, and Antigravity directly to OpenBadger. Use a <strong>read</strong> token for safe inventory/topology inspection, or an <strong>admin</strong> token to trigger scans and update asset governance.</p>
+        <pre class="code-snippet"># Claude Code (Streamable HTTP)
+claude mcp add --transport http openbadger http://127.0.0.1:8080/mcp \
+  --header "Authorization: Bearer $OPENBADGER_TOKEN"
+
+# Codex (~/.codex/config.toml)
+[mcp_servers.openbadger]
+url = "http://127.0.0.1:8080/mcp"
+bearer_token_env_var = "OPENBADGER_TOKEN"
+
+# Antigravity (mcp_config.json) / Claude Desktop (via stdio bridge)
+{
+  "mcpServers": {
+    "openbadger": {
+      "command": "openbadger",
+      "args": ["mcp", "--url", "http://127.0.0.1:8080", "--token", "&lt;your-openbadger-token&gt;"]
+    }
+  }
+}</pre>
+      </div>
+
+      <div class="integration-box mt-2">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
+          <div class="integration-title">Prometheus Metrics (<code>/metrics</code>)</div>
+          <span class="badge {{if .MetricsPublic}}badge-warning{{else}}badge-success{{end}}">{{if .MetricsPublic}}Public scrape enabled{{else}}Bearer token required{{end}}</span>
+        </div>
+        <pre class="code-snippet" style="margin-top:0.5rem;">scrape_configs:
+  - job_name: openbadger
+    metrics_path: /metrics
+    authorization:
+      credentials: "&lt;your-openbadger-token&gt;"
+    static_configs:
+      - targets: ["127.0.0.1:8080"]</pre>
+      </div>
+    </div>
+  </section>
+</div>
+{{end}}

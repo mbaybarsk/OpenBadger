@@ -18,7 +18,10 @@ var ErrNoResponse = errors.New("ssh no response")
 
 var ErrAuthentication = errors.New("ssh authentication failed")
 
-const defaultCollectTimeout = 5 * time.Second
+const (
+	defaultCollectTimeout = 15 * time.Second
+	sshDialProbeTimeout   = 1500 * time.Millisecond
+)
 
 const inventoryCommand = `sh -c '
 printf "__OPENBADGER_HOSTNAME__\n"
@@ -33,6 +36,69 @@ printf "__OPENBADGER_ARCHITECTURE__\n"
 uname -m 2>/dev/null || true
 printf "__OPENBADGER_MACHINE_ID__\n"
 (cat /etc/machine-id 2>/dev/null || cat /var/lib/dbus/machine-id 2>/dev/null || true)
+printf "__OPENBADGER_DMI__\n"
+for f in sys_vendor product_name product_serial product_uuid chassis_type bios_version bios_date; do
+  if [ -r "/sys/class/dmi/id/$f" ]; then
+    printf "%s=%s\n" "$f" "$(cat "/sys/class/dmi/id/$f" 2>/dev/null | tr -d "\r\n")"
+  fi
+done
+printf "__OPENBADGER_VIRT__\n"
+(systemd-detect-virt 2>/dev/null || true)
+printf "__OPENBADGER_CPU__\n"
+(lscpu 2>/dev/null || grep -E "^(model name|processor|cpu cores|physical id)" /proc/cpuinfo 2>/dev/null || true)
+printf "__OPENBADGER_MEM__\n"
+(grep -i "^MemTotal:" /proc/meminfo 2>/dev/null || true)
+printf "__OPENBADGER_DISKS__\n"
+(lsblk -bdn -o NAME,SIZE,ROTA,TRAN,TYPE,MODEL 2>/dev/null || true)
+printf "__OPENBADGER_VOLUMES__\n"
+(df -PT -B1 2>/dev/null | awk "NR>1 && \$1 ~ /^\// {print \$7\"\t\"\$2\"\t\"\$3\"\t\"\$5\"\t\"\$6}" || true)
+printf "__OPENBADGER_SECURITY__\n"
+if lsblk -no FSTYPE,TYPE 2>/dev/null | grep -qiE "crypto_LUKS|crypt"; then
+  printf "encryption=enabled\n"
+fi
+if [ -r /sys/class/tpm/tpm0/tpm_version_major ]; then
+  printf "tpm=%s.0\n" "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null | tr -d "\r\n")"
+elif [ -d /sys/class/tpm/tpm0 ]; then
+  printf "tpm=present\n"
+fi
+if [ -d /sys/firmware/efi ]; then
+  printf "boot_mode=UEFI\n"
+  if command -v mokutil >/dev/null 2>&1; then
+    sb="$(mokutil --sb-state 2>/dev/null | head -n 1)"
+    case "$sb" in
+      *enabled*) printf "secure_boot=enabled\n" ;;
+      *disabled*) printf "secure_boot=disabled\n" ;;
+    esac
+  fi
+else
+  printf "boot_mode=Legacy BIOS\n"
+fi
+printf "__OPENBADGER_UPTIME__\n"
+(uptime -s 2>/dev/null || awk "{print \"UPTIME_SEC=\"\$1}" /proc/uptime 2>/dev/null || true)
+printf "__OPENBADGER_USER__\n"
+(who 2>/dev/null | awk "NR==1{print \$1}" || true)
+printf "__OPENBADGER_NICS__\n"
+for d in /sys/class/net/*; do
+  [ -e "$d" ] || continue
+  n="$(basename "$d")"
+  [ "$n" = "lo" ] && continue
+  mac="$(cat "$d/address" 2>/dev/null | tr -d "\r\n")"
+  spd="$(cat "$d/speed" 2>/dev/null | tr -d "\r\n")"
+  st="$(cat "$d/operstate" 2>/dev/null | tr -d "\r\n")"
+  phys="0"; [ -e "$d/device" ] && phys="1"
+  wifi="0"; [ -d "$d/wireless" ] && wifi="1"
+  printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$n" "$mac" "$spd" "$phys" "$wifi" "$st"
+done
+printf "__OPENBADGER_GPUS__\n"
+(lspci 2>/dev/null | grep -iE "vga|3d|display" | sed "s/^[^:]*:[^:]*: //" || true)
+printf "__OPENBADGER_BATTERY__\n"
+for b in /sys/class/power_supply/BAT*; do
+  [ -d "$b" ] || continue
+  des="$(cat "$b/energy_full_design" 2>/dev/null || cat "$b/charge_full_design" 2>/dev/null || true)"
+  full="$(cat "$b/energy_full" 2>/dev/null || cat "$b/charge_full" 2>/dev/null || true)"
+  printf "present=1\ndesign=%s\nfull=%s\n" "$des" "$full"
+  break
+done
 '`
 
 const (
@@ -42,6 +108,18 @@ const (
 	sectionKernelVersion = "__OPENBADGER_KERNEL_VERSION__"
 	sectionArchitecture  = "__OPENBADGER_ARCHITECTURE__"
 	sectionMachineID     = "__OPENBADGER_MACHINE_ID__"
+	sectionDMI           = "__OPENBADGER_DMI__"
+	sectionVirt          = "__OPENBADGER_VIRT__"
+	sectionCPU           = "__OPENBADGER_CPU__"
+	sectionMem           = "__OPENBADGER_MEM__"
+	sectionDisks         = "__OPENBADGER_DISKS__"
+	sectionVolumes       = "__OPENBADGER_VOLUMES__"
+	sectionSecurity      = "__OPENBADGER_SECURITY__"
+	sectionUptime        = "__OPENBADGER_UPTIME__"
+	sectionUser          = "__OPENBADGER_USER__"
+	sectionNICs          = "__OPENBADGER_NICS__"
+	sectionGPUs          = "__OPENBADGER_GPUS__"
+	sectionBattery       = "__OPENBADGER_BATTERY__"
 )
 
 type Collector interface {
@@ -64,6 +142,36 @@ type OSRelease struct {
 	VersionID  string
 }
 
+type PhysicalDisk struct {
+	Model        string  `json:"model,omitempty"`
+	SizeGB       float64 `json:"size_gb,omitempty"`
+	MediaType    string  `json:"media_type,omitempty"`
+	HealthStatus string  `json:"health_status,omitempty"`
+	BusType      string  `json:"bus_type,omitempty"`
+}
+
+type DiskVolume struct {
+	MountPoint string  `json:"mount_point"`
+	Filesystem string  `json:"filesystem,omitempty"`
+	TotalGB    float64 `json:"total_gb,omitempty"`
+	FreeGB     float64 `json:"free_gb,omitempty"`
+	UsedPct    float64 `json:"used_pct,omitempty"`
+}
+
+type NetworkAdapter struct {
+	Name       string `json:"name"`
+	MAC        string `json:"mac,omitempty"`
+	Type       string `json:"type,omitempty"`
+	IsPhysical bool   `json:"is_physical"`
+	SpeedMbps  int64  `json:"speed_mbps,omitempty"`
+	Status     string `json:"status,omitempty"`
+}
+
+type BatteryInfo struct {
+	Present   bool `json:"present"`
+	HealthPct int  `json:"health_pct,omitempty"`
+}
+
 type Result struct {
 	Hostname           string
 	FQDN               string
@@ -72,6 +180,30 @@ type Result struct {
 	Architecture       string
 	HostKeyFingerprint string
 	MachineID          string
+	Vendor             string
+	Model              string
+	SerialNumber       string
+	SystemUUID         string
+	ChassisType        string
+	Virtualization     string
+	BIOSVersion        string
+	BIOSReleaseDate    string
+	CPUModel           string
+	CPUSockets         int
+	CPUCores           int
+	CPUThreads         int
+	RAMTotalGB         float64
+	EncryptionStatus   string
+	TPMVersion         string
+	SecureBoot         string
+	BootMode           string
+	LastBootAt         string
+	LastLoggedOnUser   string
+	PhysicalDisks      []PhysicalDisk
+	Volumes            []DiskVolume
+	NetworkAdapters    []NetworkAdapter
+	GPUs               []string
+	Battery            *BatteryInfo
 }
 
 type collector struct{}
@@ -105,7 +237,40 @@ func (collector) Collect(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 
-	address := net.JoinHostPort(target, strconv.Itoa(port))
+	portsToTry := []int{port}
+	for _, fallback := range []int{22, 2222} {
+		if fallback != port {
+			portsToTry = append(portsToTry, fallback)
+		}
+	}
+
+	dialTimeout := sshDialProbeTimeout
+	if timeout < dialTimeout {
+		dialTimeout = timeout
+	}
+
+	var conn net.Conn
+	var address string
+	var dialErr error
+	for _, candidatePort := range portsToTry {
+		if ctx.Err() != nil {
+			return Result{}, ctx.Err()
+		}
+		candidateAddr := net.JoinHostPort(target, strconv.Itoa(candidatePort))
+		dialer := net.Dialer{Timeout: dialTimeout}
+		c, err := dialer.DialContext(ctx, "tcp", candidateAddr)
+		if err == nil {
+			conn = c
+			address = candidateAddr
+			break
+		}
+		dialErr = err
+	}
+	if conn == nil {
+		return Result{}, classifyError(dialErr)
+	}
+	defer conn.Close()
+
 	var hostKeyFingerprint string
 	config := &cryptossh.ClientConfig{
 		User: strings.TrimSpace(request.Credential.Username),
@@ -116,13 +281,6 @@ func (collector) Collect(ctx context.Context, request Request) (Result, error) {
 		},
 		Timeout: timeout,
 	}
-
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return Result{}, classifyError(err)
-	}
-	defer conn.Close()
 
 	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return Result{}, fmt.Errorf("set ssh connection deadline: %w", err)
@@ -142,6 +300,9 @@ func (collector) Collect(ctx context.Context, request Request) (Result, error) {
 	}
 
 	sections := parseInventoryOutput(output)
+	dmi := parseKeyValueLines(sections[sectionDMI])
+	sec := parseKeyValueLines(sections[sectionSecurity])
+	cpuModel, cpuSockets, cpuCores, cpuThreads := parseCPUInfo(sections[sectionCPU])
 	result := Result{
 		Hostname:           strings.TrimSpace(sections[sectionHostname]),
 		FQDN:               strings.TrimSpace(sections[sectionFQDN]),
@@ -150,6 +311,30 @@ func (collector) Collect(ctx context.Context, request Request) (Result, error) {
 		Architecture:       strings.TrimSpace(sections[sectionArchitecture]),
 		HostKeyFingerprint: strings.TrimSpace(hostKeyFingerprint),
 		MachineID:          strings.TrimSpace(sections[sectionMachineID]),
+		Vendor:             strings.TrimSpace(dmi["sys_vendor"]),
+		Model:              strings.TrimSpace(dmi["product_name"]),
+		SerialNumber:       cleanDMIPlaceholder(dmi["product_serial"]),
+		SystemUUID:         cleanDMIPlaceholder(dmi["product_uuid"]),
+		ChassisType:        strings.TrimSpace(dmi["chassis_type"]),
+		Virtualization:     strings.TrimSpace(sections[sectionVirt]),
+		BIOSVersion:        strings.TrimSpace(dmi["bios_version"]),
+		BIOSReleaseDate:    normalizeBIOSDate(dmi["bios_date"]),
+		CPUModel:           cpuModel,
+		CPUSockets:         cpuSockets,
+		CPUCores:           cpuCores,
+		CPUThreads:         cpuThreads,
+		RAMTotalGB:         parseMemTotalGB(sections[sectionMem]),
+		EncryptionStatus:   strings.TrimSpace(sec["encryption"]),
+		TPMVersion:         strings.TrimSpace(sec["tpm"]),
+		SecureBoot:         strings.TrimSpace(sec["secure_boot"]),
+		BootMode:           strings.TrimSpace(sec["boot_mode"]),
+		LastBootAt:         parseLastBootAt(sections[sectionUptime], time.Now().UTC()),
+		LastLoggedOnUser:   strings.TrimSpace(sections[sectionUser]),
+		PhysicalDisks:      parsePhysicalDisks(sections[sectionDisks]),
+		Volumes:            parseDiskVolumes(sections[sectionVolumes]),
+		NetworkAdapters:    parseNetworkAdapters(sections[sectionNICs]),
+		GPUs:               parseGPUs(sections[sectionGPUs]),
+		Battery:            parseBattery(sections[sectionBattery]),
 	}
 
 	if result.Hostname == "" && result.FQDN != "" {
@@ -214,7 +399,9 @@ func parseInventoryOutput(output string) map[string]string {
 	for scanner.Scan() {
 		line := scanner.Text()
 		switch line {
-		case sectionHostname, sectionFQDN, sectionOSRelease, sectionKernelVersion, sectionArchitecture, sectionMachineID:
+		case sectionHostname, sectionFQDN, sectionOSRelease, sectionKernelVersion, sectionArchitecture, sectionMachineID,
+			sectionDMI, sectionVirt, sectionCPU, sectionMem, sectionDisks, sectionVolumes,
+			sectionSecurity, sectionUptime, sectionUser, sectionNICs, sectionGPUs, sectionBattery:
 			current = line
 		default:
 			if current != "" {
@@ -223,9 +410,21 @@ func parseInventoryOutput(output string) map[string]string {
 		}
 	}
 
+	multilineSections := map[string]bool{
+		sectionOSRelease: true,
+		sectionDMI:       true,
+		sectionCPU:       true,
+		sectionDisks:     true,
+		sectionVolumes:   true,
+		sectionSecurity:  true,
+		sectionNICs:      true,
+		sectionGPUs:      true,
+		sectionBattery:   true,
+	}
+
 	flattened := make(map[string]string, len(sections))
 	for section, lines := range sections {
-		if section == sectionOSRelease {
+		if multilineSections[section] {
 			flattened[section] = strings.TrimSpace(strings.Join(lines, "\n"))
 			continue
 		}
@@ -302,7 +501,7 @@ func classifyError(err error) error {
 	switch {
 	case strings.Contains(lower, "unable to authenticate"), strings.Contains(lower, "no supported methods remain"), strings.Contains(lower, "permission denied"):
 		return fmt.Errorf("%w: %v", ErrAuthentication, err)
-	case strings.Contains(lower, "connection refused"), strings.Contains(lower, "connection reset"), strings.Contains(lower, "connection closed"), strings.Contains(lower, "connection timed out"), strings.Contains(lower, "network is unreachable"), strings.Contains(lower, "no route to host"), strings.Contains(lower, "i/o timeout"), strings.Contains(lower, "eof"):
+	case strings.Contains(lower, "connection refused"), strings.Contains(lower, "connection reset"), strings.Contains(lower, "connection closed"), strings.Contains(lower, "connection timed out"), strings.Contains(lower, "network is unreachable"), strings.Contains(lower, "no route to host"), strings.Contains(lower, "i/o timeout"), strings.Contains(lower, "eof"), strings.Contains(lower, "connectex"), strings.Contains(lower, "did not properly respond"):
 		return fmt.Errorf("%w: %v", ErrNoResponse, err)
 	default:
 		return err

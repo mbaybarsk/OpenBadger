@@ -1,0 +1,93 @@
+{{define "content"}}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Alerts &amp; Change Events</h1>
+    <p class="page-subtitle">Real-time log of rogue devices, MAC/IP drift, SSH host key changes, and offline critical assets · {{.UnackCount}} unacknowledged</p>
+  </div>
+  <div class="page-actions">
+    <a href="/settings?tab=notifications" class="btn btn-secondary">Configure Channels</a>
+    {{if gt .UnackCount 0}}
+    <form method="post" action="/events/acknowledge-all" class="inline-form">
+      <button type="submit" class="btn btn-primary">Acknowledge All ({{.UnackCount}})</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+<section class="card">
+  <div class="toolbar">
+    <form method="get" action="/events" style="display:flex;gap:0.65rem;flex-wrap:wrap;align-items:center;width:100%;">
+      <select name="event_type" onchange="this.form.submit()" style="width:auto;min-width:190px;" aria-label="Filter by event type">
+        <option value="">All Event Types</option>
+        <option value="new_device" {{if eq .SelectedType "new_device"}}selected{{end}}>New / Unknown Device</option>
+        <option value="mac_ip_drift" {{if eq .SelectedType "mac_ip_drift"}}selected{{end}}>MAC / IP Drift</option>
+        <option value="ssh_host_key_changed" {{if eq .SelectedType "ssh_host_key_changed"}}selected{{end}}>SSH Host Key Changed</option>
+        <option value="critical_asset_offline" {{if eq .SelectedType "critical_asset_offline"}}selected{{end}}>Critical Asset Offline</option>
+        <option value="asset_merged" {{if eq .SelectedType "asset_merged"}}selected{{end}}>Assets Merged</option>
+      </select>
+      <select name="severity" onchange="this.form.submit()" style="width:auto;min-width:150px;" aria-label="Filter by severity">
+        <option value="">All Severities</option>
+        <option value="critical" {{if eq .SelectedSeverity "critical"}}selected{{end}}>Critical</option>
+        <option value="warning" {{if eq .SelectedSeverity "warning"}}selected{{end}}>Warning</option>
+        <option value="info" {{if eq .SelectedSeverity "info"}}selected{{end}}>Info</option>
+      </select>
+      {{if or .SelectedType .SelectedSeverity}}
+        <a href="/events" class="btn btn-ghost btn-sm">Clear Filters</a>
+      {{end}}
+      <span class="muted" style="margin-left:auto;font-size:0.82rem;">{{len .Events}} events</span>
+    </form>
+  </div>
+
+  <div class="table-wrap">
+    {{if .Events}}
+    <table>
+      <thead>
+        <tr>
+          <th>Severity</th>
+          <th>Event Type</th>
+          <th>Summary</th>
+          <th>Asset</th>
+          <th>Detected</th>
+          <th class="text-right">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Events}}
+        <tr {{if not .Acknowledged}}class="event-row-unack"{{end}}>
+          <td><span class="badge {{severityBadgeClass .Severity}}">{{upper .Severity}}</span></td>
+          <td><strong>{{eventTypeLabel .EventType}}</strong></td>
+          <td>
+            <div style="font-weight:500;">{{.Title}}</div>
+            {{if .Summary}}<div class="muted" style="font-size:0.82rem;">{{.Summary}}</div>{{end}}
+          </td>
+          <td>
+            {{if .AssetID}}
+              <a href="/assets/{{.AssetID}}" class="mono">{{shortID .AssetID}}</a>
+            {{else}}
+              <span class="muted">—</span>
+            {{end}}
+          </td>
+          <td class="muted" title="{{formatTime .CreatedAt}}">{{relativeTime .CreatedAt}}</td>
+          <td class="text-right">
+            {{if .Acknowledged}}
+              <span class="badge badge-neutral">Acknowledged</span>
+            {{else}}
+              <form method="post" action="/events/acknowledge" class="inline-form">
+                <input type="hidden" name="event_id" value="{{.ID}}">
+                <button type="submit" class="btn btn-secondary btn-sm">Acknowledge</button>
+              </form>
+            {{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <div class="empty-state">
+      <h3>No change events recorded yet</h3>
+      <p>Events will appear here automatically when new devices are discovered, MAC/IP addresses drift, SSH host keys change, or critical assets go offline.</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{end}}

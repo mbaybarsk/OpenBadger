@@ -17,6 +17,8 @@ type scheduleStore interface {
 	ListSchedules(ctx context.Context, limit int) ([]schedules.Record, error)
 	ListDueSchedules(ctx context.Context, now time.Time, limit int) ([]sqlite.DueSchedule, error)
 	MarkScheduleRun(ctx context.Context, params sqlite.UpdateScheduleRunParams) (schedules.Record, error)
+	SetScheduleEnabled(ctx context.Context, scheduleID string, enabled bool) (schedules.Record, error)
+	DeleteSchedule(ctx context.Context, scheduleID string) error
 	CreateJob(ctx context.Context, params sqlite.CreateJobParams) (jobtypes.Record, error)
 	DeleteObservationsBefore(ctx context.Context, cutoff time.Time) (int64, error)
 }
@@ -43,6 +45,22 @@ func (s *scheduleService) List(ctx context.Context, limit int) ([]schedules.Reco
 	}
 
 	return s.store.ListSchedules(ctx, limit)
+}
+
+func (s *scheduleService) SetEnabled(ctx context.Context, scheduleID string, enabled bool) (schedules.Record, error) {
+	if s == nil || s.store == nil {
+		return schedules.Record{}, errServiceUnavailable("schedule")
+	}
+
+	return s.store.SetScheduleEnabled(ctx, scheduleID, enabled)
+}
+
+func (s *scheduleService) Delete(ctx context.Context, scheduleID string) error {
+	if s == nil || s.store == nil {
+		return errServiceUnavailable("schedule")
+	}
+
+	return s.store.DeleteSchedule(ctx, scheduleID)
 }
 
 func debugSchedulesHandler(service *scheduleService) http.HandlerFunc {

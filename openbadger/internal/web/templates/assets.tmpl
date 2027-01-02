@@ -1,23 +1,257 @@
 {{define "content"}}
-<section class="panel">
-  <h2>Assets</h2>
-  <table>
-    <thead><tr><th>Asset</th><th>Site</th><th>Hostnames</th><th>Serial</th><th>MACs</th><th>IPs</th><th>Last Seen</th></tr></thead>
-    <tbody>
-    {{range .Assets}}
-      <tr>
-        <td><a href="/assets/{{.Asset.ID}}"><code>{{.Asset.ID}}</code></a></td>
-        <td>{{.Asset.SiteID}}</td>
-        <td>{{join .Hostnames ", "}}</td>
-        <td>{{.SerialNumber}}</td>
-        <td>{{join .MACAddresses ", "}}</td>
-        <td>{{join .IPAddresses ", "}}</td>
-        <td>{{formatTime .Asset.LastSeen}}</td>
-      </tr>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Asset Inventory</h1>
+    <p class="page-subtitle">{{len .Assets}} {{if .IncludeArchived}}total{{else}}active{{end}} {{if eq (len .Assets) 1}}device{{else}}devices{{end}} · {{.VerifiedCount}} verified, {{.ProvisionalCount}} provisional · {{.UnreviewedCount}} unreviewed</p>
+  </div>
+  <div class="page-actions">
+    {{if .IncludeArchived}}
+      <a href="/assets" class="btn btn-secondary">Hide Archived</a>
     {{else}}
-      <tr><td colspan="7">No assets available.</td></tr>
+      <a href="/assets?archived=1" class="btn btn-ghost">Show Archived</a>
     {{end}}
-    </tbody>
-  </table>
+    <a href="/api/v1/exports/ansible" class="btn btn-ghost" target="_blank" rel="noopener">Ansible JSON</a>
+    <a href="/api/v1/exports/netbox.csv" class="btn btn-ghost">NetBox CSV</a>
+    <a href="/api/v1/assets.csv" class="btn btn-secondary">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Export CSV
+    </a>
+    <a href="/jobs#new-discovery" class="btn btn-primary">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="5 3 19 12 5 21 5 3"/>
+      </svg>
+      Discover Target
+    </a>
+  </div>
+</div>
+
+<section class="card">
+  <div class="toolbar">
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+      </svg>
+      <input id="asset-search" type="search" placeholder="Search hostname, IP, MAC, owner, tag, or vendor...">
+    </div>
+
+    {{if gt (len .Sites) 1}}
+    <select id="asset-site-filter" style="width:auto;min-width:130px;" aria-label="Filter by site">
+      <option value="">All Sites</option>
+      {{range .Sites}}
+        <option value="{{.}}">{{.}}</option>
+      {{end}}
+    </select>
+    {{end}}
+
+    <select id="asset-lifecycle-filter" style="width:auto;min-width:140px;" aria-label="Filter by lifecycle status">
+      <option value="">All Statuses</option>
+      <option value="unreviewed">Unreviewed</option>
+      <option value="authorized">Authorized</option>
+      <option value="managed">Managed</option>
+      <option value="retired">Retired</option>
+    </select>
+
+    <select id="asset-form-factor-filter" style="width:auto;min-width:140px;" aria-label="Filter by form factor">
+      <option value="">All Hardware</option>
+      <option value="physical">Physical Only</option>
+      <option value="virtual">Virtual Only (VMs)</option>
+      <option value="laptop">Laptop</option>
+      <option value="desktop">Desktop</option>
+      <option value="workstation">Workstation</option>
+      <option value="server">Server</option>
+      <option value="mini-pc">Mini-PC</option>
+      <option value="vm">Virtual Machine</option>
+      <option value="network">Network</option>
+      <option value="printer">Printer</option>
+    </select>
+
+    <select id="asset-tag-filter" style="width:auto;min-width:130px;" aria-label="Filter by tag">
+      <option value="">All Tags</option>
+      {{range .AllTags}}
+        <option value="{{lower .}}">{{.}}</option>
+      {{end}}
+    </select>
+
+    <div class="filter-pills" role="group" aria-label="Filter by asset verification status">
+      <button type="button" class="filter-pill active" data-asset-status-filter="all">All ({{len .Assets}})</button>
+      <button type="button" class="filter-pill" data-asset-status-filter="verified">Verified ({{.VerifiedCount}})</button>
+      <button type="button" class="filter-pill" data-asset-status-filter="provisional">Provisional ({{.ProvisionalCount}})</button>
+    </div>
+
+    <span id="asset-visible-count" class="muted" style="margin-left:auto;font-size:0.82rem;">{{len .Assets}} shown</span>
+  </div>
+
+  <!-- Bulk Action Bar (appears when checkboxes are selected) -->
+  <form id="bulk-assets-form" method="post" action="/assets/bulk">
+    <input type="hidden" name="redirect" value="{{if .IncludeArchived}}/assets?archived=1{{else}}/assets{{end}}">
+    <div id="bulk-action-bar" class="bulk-bar hidden">
+      <span id="bulk-selected-count" class="bulk-count">0 selected</span>
+      <button type="submit" name="action" value="approve" class="btn btn-primary btn-sm">Approve (Authorized)</button>
+      <div class="bulk-inline-group">
+        <input type="text" name="tag" list="all-tags-datalist" placeholder="Pick or create tag..." style="width:155px;height:30px;padding:0.2rem 0.5rem;font-size:0.82rem;">
+        <button type="submit" name="action" value="add_tag" class="btn btn-secondary btn-sm">Add Tag</button>
+      </div>
+      <datalist id="all-tags-datalist">
+        {{range .AllTags}}<option value="{{.}}"></option>{{end}}
+      </datalist>
+      <button type="submit" id="bulk-merge-btn" name="action" value="merge" class="btn btn-secondary btn-sm hidden" onclick="return confirm('Merge the 2 selected assets into one combined record?');">Merge 2 Selected</button>
+      <button type="submit" name="action" value="archive" class="btn btn-danger-ghost btn-sm" onclick="return confirm('Archive selected assets and mark them as Retired?');">Archive</button>
+    </div>
+
+    <div class="table-wrap">
+      {{if .Assets}}
+      <table id="assets-table">
+        <thead>
+          <tr>
+            <th style="width:34px;"><input type="checkbox" id="select-all-assets" aria-label="Select all visible assets"></th>
+            <th>Device / Hostname</th>
+            <th>Vendor / Model</th>
+            <th>Operating System</th>
+            <th>IP / MAC</th>
+            <th>Status</th>
+            <th>Owner &amp; Tags</th>
+            <th>Last Seen</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+        {{range .Assets}}
+          <tr data-asset-row="true"
+              data-site="{{.Asset.SiteID}}"
+              data-status="{{if .Asset.Provisional}}provisional{{else}}verified{{end}}"
+              data-lifecycle="{{.Asset.LifecycleStatus}}"
+              data-form-factor="{{lower .Asset.FormFactor}}"
+              data-virtual="{{if .Asset.IsVirtual}}true{{else}}false{{end}}"
+              data-tags="{{lower (joinPlain .Asset.Tags ",")}}"
+              data-search="{{assetDisplayName .}} {{.Asset.ID}} {{.Asset.SiteID}} {{.Asset.Vendor}} {{.Asset.Model}} {{.Asset.OSName}} {{.Asset.OSVersion}} {{.Asset.DeviceType}} {{.Asset.FormFactor}} {{.Asset.Hypervisor}} {{.Asset.CPUModel}} {{.Asset.LastLoggedOnUser}} {{.Asset.LifecycleStatus}} {{.Asset.Owner}} {{.Asset.Department}} {{.Asset.Location}} {{joinPlain .Asset.Tags " "}} {{.FQDN}} {{join .Hostnames " "}} {{join .IPAddresses " "}} {{join .MACAddresses " "}} {{.SerialNumber}}">
+            <td>
+              <input type="checkbox" class="asset-select-cb" name="asset_ids" value="{{.Asset.ID}}" aria-label="Select {{assetDisplayName .}}">
+            </td>
+            <td>
+              <div class="asset-cell">
+                <span class="asset-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+                  </svg>
+                </span>
+                <div>
+                  <div style="display:flex;align-items:center;gap:0.35rem;">
+                    <a href="/assets/{{.Asset.ID}}" class="asset-name">{{assetDisplayName .}}</a>
+                    {{if .Asset.Provisional}}
+                      <span class="trust-dot trust-dot-provisional" title="Provisional identity (no strong hardware ID yet)"></span>
+                    {{else}}
+                      <span class="trust-dot trust-dot-verified" title="Verified hardware identity"></span>
+                    {{end}}
+                  </div>
+                  <span class="asset-sub">
+                    <span class="mono">{{shortID .Asset.ID}}</span>
+                    {{if .Asset.IsVirtual}}
+                      · <span class="badge badge-primary" style="font-size:0.7rem;padding:0.05rem 0.35rem;">{{if .Asset.Hypervisor}}VM · {{.Asset.Hypervisor}}{{else}}VM{{end}}</span>
+                    {{else if .Asset.FormFactor}}
+                      · {{formFactorLabel .Asset.FormFactor}}
+                    {{else if .Asset.DeviceType}}
+                      · {{deviceTypeLabel .Asset.DeviceType}}
+                    {{end}}
+                    {{if .Asset.ArchivedAt}} · Archived{{end}}
+                  </span>
+                </div>
+              </div>
+            </td>
+            <td>
+              {{if or .Asset.Vendor .Asset.Model}}
+                <div><strong>{{if .Asset.Vendor}}{{.Asset.Vendor}}{{else}}—{{end}}</strong></div>
+                {{if .Asset.Model}}<div class="muted" style="font-size:0.8rem;">{{.Asset.Model}}</div>{{end}}
+              {{else}}
+                <span class="muted">—</span>
+              {{end}}
+              {{if or (gt .Asset.CPUCores 0) (gt .Asset.RAMTotalGB 0.0) (gt .Asset.DiskTotalGB 0.0)}}
+                <div class="muted mono" style="font-size:0.75rem;margin-top:0.15rem;">
+                  {{if gt .Asset.CPUCores 0}}{{.Asset.CPUCores}}c{{end}}{{if and (gt .Asset.CPUCores 0) (gt .Asset.RAMTotalGB 0.0)}} · {{end}}{{if gt .Asset.RAMTotalGB 0.0}}{{formatGB .Asset.RAMTotalGB}}{{end}}{{if and (or (gt .Asset.CPUCores 0) (gt .Asset.RAMTotalGB 0.0)) (gt .Asset.DiskTotalGB 0.0)}} · {{end}}{{if gt .Asset.DiskTotalGB 0.0}}{{formatGB .Asset.DiskTotalGB}}{{end}}
+                </div>
+              {{end}}
+            </td>
+            <td>
+              {{if .Asset.OSName}}
+                <div>{{assetOSLabel .Asset.OSName .Asset.OSVersion}}</div>
+                {{if .Asset.Architecture}}<div class="muted mono" style="font-size:0.78rem;">{{.Asset.Architecture}}</div>{{end}}
+              {{else}}
+                <span class="muted">—</span>
+              {{end}}
+            </td>
+            <td>
+              {{range .IPAddresses}}
+                <span class="ip-pill">
+                  {{.}}
+                  <button type="button" class="copy-btn" data-copy="{{.}}" title="Copy IP" aria-label="Copy {{.}}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </span>
+              {{end}}
+              {{$assetID := .Asset.ID}}
+              {{range .MACAddresses}}
+                <div class="mono" style="font-size:0.78rem;margin-top:0.15rem;">
+                  <button type="button" class="mac-lookup-btn" data-mac-lookup="{{.}}" data-asset-id="{{$assetID}}" title="Click to look up MAC vendor online">{{.}}</button>
+                </div>
+              {{end}}
+            </td>
+            <td>
+              <span class="badge {{lifecycleBadgeClass .Asset.LifecycleStatus}}" data-lifecycle-badge>{{lifecycleLabel .Asset.LifecycleStatus}}</span>
+            </td>
+            <td>
+              {{if .Asset.Owner}}
+                <div style="font-weight:500;font-size:0.86rem;">{{.Asset.Owner}}</div>
+                {{if .Asset.Department}}<div class="muted" style="font-size:0.78rem;">{{.Asset.Department}}</div>{{end}}
+              {{end}}
+              <div class="tag-list" data-asset-tags="{{$assetID}}" {{if .Asset.Owner}}style="margin-top:0.25rem;"{{end}}>
+                {{range .Asset.Tags}}
+                  <span class="tag-pill {{tagPillClass .}}">{{.}}<button type="button" class="tag-remove-btn" data-remove-tag="{{.}}" data-asset-id="{{$assetID}}" title="Remove {{.}}" aria-label="Remove {{.}}">&times;</button></span>
+                {{end}}
+                <button type="button" class="tag-add-btn" data-open-tag-popover="{{$assetID}}" title="Add or toggle tags">+ Tag</button>
+              </div>
+            </td>
+            <td title="{{formatTime .Asset.LastSeen}}" class="muted">{{relativeTime .Asset.LastSeen}}</td>
+            <td class="text-right" style="white-space:nowrap;">
+              {{if eq .Asset.LifecycleStatus "unreviewed"}}
+                <button type="button" class="btn btn-primary btn-sm" data-async-approve-asset="{{.Asset.ID}}" title="Approve this device as Authorized">Approve</button>
+              {{end}}
+              <a href="/assets/{{.Asset.ID}}" class="btn btn-ghost btn-sm">Inspect &rarr;</a>
+            </td>
+          </tr>
+        {{end}}
+          <tr id="asset-no-match-row" class="hidden">
+            <td colspan="9">
+              <div class="empty-state" style="padding:1.75rem 1rem;">
+                <h3>No matching assets</h3>
+                <p class="mb-0">Try clearing your search term or switching filters.</p>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      {{else}}
+      <div class="empty-state">
+        <div class="empty-state-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="24" height="24">
+            <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+          </svg>
+        </div>
+        <h3>Your asset inventory is empty</h3>
+        <p>Start a local target discovery scan to automatically find workstations, servers, switches, and printers on your network.</p>
+        <a href="/jobs#new-discovery" class="btn btn-primary">Start Your First Discovery</a>
+      </div>
+      {{end}}
+    </div>
+  </form>
 </section>
+
+<!-- Inline Tag Picker Popover (shared across asset rows) -->
+<div id="tag-popover" class="tag-popover hidden" role="dialog" aria-label="Assign tags" data-all-tags="{{joinPlain .AllTags ","}}">
+  <div class="tag-popover-header">
+    <input type="text" id="tag-popover-input" placeholder="Find or create tag..." autocomplete="off">
+  </div>
+  <div id="tag-popover-list" class="tag-popover-list"></div>
+  <button type="button" id="tag-popover-create" class="tag-popover-create hidden"></button>
+</div>
 {{end}}

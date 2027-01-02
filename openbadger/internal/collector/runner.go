@@ -69,9 +69,14 @@ func NewDefaultRegistry() Registry {
 	return NewRegistry(
 		newDemoRunner(nil),
 		newICMPRunner(nil, nil),
+		newARPRunner(nil, nil),
+		newFingerprintRunner(nil, nil),
+		newAutoRunner(nil),
 		newSNMPRunner(nil, nil),
 		newSSHRunner(nil, nil),
 		newWinRMRunner(nil, nil),
+		newSMBRunner(nil, nil),
+		newADRunner(nil, nil),
 	)
 }
 
